@@ -6,6 +6,7 @@ One first-alert incident per session; start a new session for each experiment.
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 import math
+import logging
 import os
 from pathlib import Path
 from threading import RLock
@@ -20,6 +21,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .live import SERVICES, DEPENDENCIES
 from .live_ml import OWN, GRAPH, GLOBAL, features, global_features
+from .forecast_inference import load_forecast, validate_forecast, predict_forecast
+
+logger = logging.getLogger(__name__)
 
 Service = Literal["gateway","orders","auth","payments","database","cache"]
 MAX_SESSIONS = 32
@@ -174,14 +178,25 @@ class Engine:
             return {"session_id":sid,"next_tick":batch.tick+1,"latest":entry,"incident":incident}
 
 
-def create_app(bundle=None):
+def create_app(bundle=None, forecast_bundle=None):
     @asynccontextmanager
     async def lifespan(app):
         app.state.engine=Engine(bundle if bundle is not None else load_bundle(
             Path(os.environ.get("SENTINEL_MODEL_PATH","artifacts/live_ml/models.joblib"))))
+        app.state.forecast = None
+        app.state.forecast_error = False
+        try:
+            path = os.environ.get("SENTINEL_FORECAST_PATH")
+            if forecast_bundle is not None:
+                app.state.forecast = validate_forecast(forecast_bundle)
+            elif path:
+                app.state.forecast = load_forecast(Path(path))
+        except Exception:
+            logger.exception("Experimental forecast failed to load; diagnosis remains available")
+            app.state.forecast_error = True
         yield
 
-    app=FastAPI(title="SENTINEL inference",version="0.5.0",lifespan=lifespan)
+    app=FastAPI(title="SENTINEL inference",version="0.6.0",lifespan=lifespan)
     app.add_middleware(CORSMiddleware,
                        allow_origins=["http://localhost:3000","http://127.0.0.1:3000"],
                        allow_methods=["GET","POST","DELETE"],allow_headers=["Content-Type"])
@@ -194,6 +209,8 @@ def create_app(bundle=None):
         e=engine(request)
         return {"status":"ready","model":"graph_features_rf","detector":"supervised_random_forest",
                 "calibration_ticks":e.calibration,"threshold":e.threshold,"persistence":e.persistence,
+                "forecast_enabled":request.app.state.forecast is not None,
+                "forecast_load_error":request.app.state.forecast_error,
                 "scope":"controlled fixed-topology HTTP experiment; one first alert per session"}
 
     @app.get("/topology")
@@ -218,6 +235,19 @@ def create_app(bundle=None):
         e=engine(request)
         with e.lock:
             return e.view(e.get(sid))
+
+    @app.get("/sessions/{sid}/forecast")
+    def forecast(sid:str,request:Request):
+        e=engine(request)
+        with e.lock:
+            rows=list(e.get(sid).rows)
+        if request.app.state.forecast_error:
+            return {"status":"unavailable","score":None,"reason":"Forecast artifact failed to load."}
+        try:
+            return predict_forecast(rows,request.app.state.forecast)
+        except Exception:
+            logger.exception("Experimental forecast inference failed")
+            return {"status":"unavailable","score":None,"reason":"Forecast inference unavailable for this session."}
 
     @app.delete("/sessions/{sid}")
     def delete(sid:str,request:Request):
