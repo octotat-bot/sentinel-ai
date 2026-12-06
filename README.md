@@ -65,7 +65,7 @@ npm install
 npm run dev
 ```
 
-Open http://127.0.0.1:3000. API docs: http://127.0.0.1:8000/docs.
+Open http://127.0.0.1:3000. API docs: http://127.0.0.1:8000/docs. The Research navigation opens recorded model comparisons at /research; the incident evidence panel compares the first alert against calibration measurements. To run an experiment from the browser without Terminal 3, restart the backend with SENTINEL_ENABLE_LAB=1 as described in [interactive lab instructions](docs/m07-lab.md).
 
 Terminal 3, repository root:
 ```bash
