@@ -1,6 +1,8 @@
 'use client';
 import {useEffect,useState} from 'react';
 import ExperimentLab from './ExperimentLab';
+import IncidentEvidence from './IncidentEvidence';
+import Link from 'next/link';
 const API=process.env.NEXT_PUBLIC_SENTINEL_API || 'http://127.0.0.1:8000';
 const NAMES={gateway:'API Gateway',orders:'Orders',auth:'Authentication',payments:'Payments',database:'Database',cache:'Cache'};
 const POS={gateway:[260,42],orders:[135,126],auth:[385,126],payments:[65,226],database:[220,226],cache:[385,226]};
@@ -63,7 +65,7 @@ export default function Page(){
  const total=(entry?.services||[]).reduce((a,m)=>a+m.request_count,0),errors=(entry?.services||[]).reduce((a,m)=>a+m.error_count,0);
  const status=!entry?'Awaiting telemetry':entry.status==='calibrating'?'Calibrating':entry.streak>0?'Elevated score': 'Below alert threshold';
  return <main>
-  <header><div className="brand"><div className="mark">S</div><div><strong>SENTINEL<span> / 01</span></strong><small>INFRASTRUCTURE INTELLIGENCE</small></div></div><div className={'connection '+(error?'bad':'')}>{error?'API unavailable':health?'API connected':'Connecting…'}</div></header>
+  <header><div className="brand"><div className="mark">S</div><div><strong>SENTINEL<span> / 01</span></strong><small>INFRASTRUCTURE INTELLIGENCE</small></div></div><nav className="console-nav"><Link href="/" aria-current="page">Live console</Link><Link href="/research">Research</Link><div className={'connection '+(error?'bad':'')}>{error?'API unavailable':health?'API connected':'Connecting…'}</div></nav></header>
   <section className="intro"><div><p className="eyebrow">OBSERVABILITY / INCIDENT LAB</p><h1>See the failure.<br/>Find the cause.</h1><p className="muted">Measured HTTP telemetry, dependency-aware ML and evidence-driven diagnosis.</p></div><label className="selectLabel">MONITORING SESSION<select value={selected} onChange={e=>{setSelected(e.target.value);setData(null);setForecast(null);}}><option value="auto">Follow newest session</option>{sessions.map(s=><option key={s.session_id} value={s.session_id}>{s.session_id.slice(0,8)+' · '+s.batches+' batches'+(s.root_candidate?' · '+title(s.root_candidate):'')}</option>)}</select><small>{fresh?'Last refresh '+fresh.toLocaleTimeString():'Waiting for API'}</small></label></section>
   {error&&<div className="notice" role="alert">{error}. Start the local FastAPI server. Existing values, if shown, are stale.</div>}
   {!data&&!error&&<div className="notice">No session yet. Run <code>python -m sentinel.live_demo</code> or replay recorded telemetry from another terminal.</div>}
@@ -76,6 +78,7 @@ export default function Page(){
   <section className="two bottom"><article className="panel"><div className="panelhead"><h2>Root cause analysis</h2><span>{incident?'INCIDENT SNAPSHOT':'AWAITING ALERT'}</span></div>
    {incident?<><div className="root"><span>LEADING CANDIDATE</span><h3>{title(incident.root_candidate)}</h3><p>First alert · batch {incident.first_alert_tick}</p></div><div className="ranklist">{ranking.map((m,i)=><div className="rank" key={m.service}><span className="index">{String(i+1).padStart(2,'0')}</span><div><strong>{title(m.service)}</strong><small>{m.evidence.no_traffic?'No observed traffic':num(m.evidence.latency_ratio,2)+'× latency'} · error change {num(m.evidence.error_rate_delta*100,1)} pp</small><div className="track"><div style={{width:pct(m.score)}}/></div></div><strong>{pct(m.score)}</strong></div>)}</div><p className="recommend">{incident.recommendation}</p><p className="tiny muted">{incident.note}</p></>:<div className="empty">The trained detector will record an incident when its alert policy is satisfied.</div>}
   </article><article className="panel"><div className="panelhead"><h2>Service telemetry</h2><span>{entry?'BATCH '+entry.tick:'NO SAMPLE'}</span></div><div className="tablewrap"><table><thead><tr><th>Service</th><th>Requests</th><th>Errors</th><th>Mean ms</th><th>P95 ms</th></tr></thead><tbody>{(entry?.services||[]).map(m=><tr key={m.service}><td>{title(m.service)}</td><td>{m.request_count}</td><td>{m.error_count}</td><td>{num(m.latency_mean_ms)}</td><td>{num(m.latency_p95_ms)}</td></tr>)}</tbody></table></div>{!entry&&<div className="empty">No telemetry received.</div>}<p className="tiny muted">Null measurements display as —. Recorded alerts remain latched; a falling score does not prove recovery.</p></article></section>
+  <IncidentEvidence incident={incident} timeline={timeline} calibration={data?.calibration_ticks}/>
   <section className="panel" style={{marginBottom:16}}>
    <div className="panelhead"><h2>Forecast research lab</h2><span className="amber">EXPERIMENTAL · NO OPERATIONAL ALERTS</span></div>
    <p className="muted">Predicts a new gateway latency-limit breach within the next two workload batches, not an outage.</p>
