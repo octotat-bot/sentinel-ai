@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import ExperimentLab from './ExperimentLab';
 const API=process.env.NEXT_PUBLIC_SENTINEL_API || 'http://127.0.0.1:8000';
 const NAMES={gateway:'API Gateway',orders:'Orders',auth:'Authentication',payments:'Payments',database:'Database',cache:'Cache'};
 const POS={gateway:[260,42],orders:[135,126],auth:[385,126],payments:[65,226],database:[220,226],cache:[385,226]};
@@ -66,6 +67,7 @@ export default function Page(){
   <section className="intro"><div><p className="eyebrow">OBSERVABILITY / INCIDENT LAB</p><h1>See the failure.<br/>Find the cause.</h1><p className="muted">Measured HTTP telemetry, dependency-aware ML and evidence-driven diagnosis.</p></div><label className="selectLabel">MONITORING SESSION<select value={selected} onChange={e=>{setSelected(e.target.value);setData(null);setForecast(null);}}><option value="auto">Follow newest session</option>{sessions.map(s=><option key={s.session_id} value={s.session_id}>{s.session_id.slice(0,8)+' · '+s.batches+' batches'+(s.root_candidate?' · '+title(s.root_candidate):'')}</option>)}</select><small>{fresh?'Last refresh '+fresh.toLocaleTimeString():'Waiting for API'}</small></label></section>
   {error&&<div className="notice" role="alert">{error}. Start the local FastAPI server. Existing values, if shown, are stale.</div>}
   {!data&&!error&&<div className="notice">No session yet. Run <code>python -m sentinel.live_demo</code> or replay recorded telemetry from another terminal.</div>}
+  <ExperimentLab api={API} enabled={!!health?.lab_enabled&&!error} onSession={id=>{setSelected(id);setData(null);setForecast(null);}}/>
   <section className="stats">
    {[[ 'SERVICES OBSERVED',entry?entry.services.length:'—','fixed six-service topology'],['DETECTOR SCORE',pct(entry?.detector_score),status],['REQUESTS / BATCH',entry?total:'—',entry?errors+' errors (including dependency calls)':'waiting for sample'],['INCIDENT RECORD',incident?title(incident.root_candidate):'—',incident?'First alert at batch '+incident.first_alert_tick:'No recorded alert']].map(([label,value,note])=><article className="stat" key={label}><small>{label}</small><strong>{value}</strong><p>{note}</p></article>)}
   </section>
