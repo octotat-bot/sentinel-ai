@@ -43,7 +43,7 @@ function ScoreChart({timeline,threshold,alert}){
  </svg>;
 }
 export default function Page(){
- const [sessions,setSessions]=useState([]),[selected,setSelected]=useState('auto'),[data,setData]=useState(null),[error,setError]=useState(''),[health,setHealth]=useState(null),[fresh,setFresh]=useState(null),[forecast,setForecast]=useState(null);
+ const [sessions,setSessions]=useState([]),[selected,setSelected]=useState('auto'),[data,setData]=useState(null),[error,setError]=useState(''),[health,setHealth]=useState(null),[fresh,setFresh]=useState(null),[forecast,setForecast]=useState(null),[historyError,setHistoryError]=useState(''),[deleting,setDeleting]=useState(false);
  useEffect(()=>{
   let stopped=false,timer,controller;
   async function poll(){
@@ -61,14 +61,28 @@ export default function Page(){
   }
   poll();return()=>{stopped=true;clearTimeout(timer);controller?.abort();};
  },[selected]);
+ async function deleteArchive(){
+  if(!data?.archived||deleting||error)return;
+  if(!window.confirm('Delete this archived session and its recorded telemetry permanently?'))return;
+  setDeleting(true);setHistoryError('');
+  try{
+   const response=await fetch(API+'/sessions/'+encodeURIComponent(data.session_id),{method:'DELETE'});
+   if(!response.ok)throw Error('HTTP '+response.status);
+   setSelected('auto');setData(null);setForecast(null);
+  }catch(e){setHistoryError('Unable to delete archive: '+e.message);}
+  finally{setDeleting(false);}
+ }
  const entry=data?.latest,incident=data?.incident,ranking=incident?.ranking||[],timeline=data?.timeline||[];
  const total=(entry?.services||[]).reduce((a,m)=>a+m.request_count,0),errors=(entry?.services||[]).reduce((a,m)=>a+m.error_count,0);
  const status=!entry?'Awaiting telemetry':entry.status==='calibrating'?'Calibrating':entry.streak>0?'Elevated score': 'Below alert threshold';
  return <main>
   <header><div className="brand"><div className="mark">S</div><div><strong>SENTINEL<span> / 01</span></strong><small>INFRASTRUCTURE INTELLIGENCE</small></div></div><nav className="console-nav"><Link href="/" aria-current="page">Live console</Link><Link href="/research">Research</Link><div className={'connection '+(error?'bad':'')}>{error?'API unavailable':health?'API connected':'Connecting…'}</div></nav></header>
-  <section className="intro"><div><p className="eyebrow">OBSERVABILITY / INCIDENT LAB</p><h1>See the failure.<br/>Find the cause.</h1><p className="muted">Measured HTTP telemetry, dependency-aware ML and evidence-driven diagnosis.</p></div><label className="selectLabel">MONITORING SESSION<select value={selected} onChange={e=>{setSelected(e.target.value);setData(null);setForecast(null);}}><option value="auto">Follow newest session</option>{sessions.map(s=><option key={s.session_id} value={s.session_id}>{s.session_id.slice(0,8)+' · '+s.batches+' batches'+(s.root_candidate?' · '+title(s.root_candidate):'')}</option>)}</select><small>{fresh?'Last refresh '+fresh.toLocaleTimeString():'Waiting for API'}</small></label></section>
+  <section className="intro"><div><p className="eyebrow">OBSERVABILITY / INCIDENT LAB</p><h1>See the failure.<br/>Find the cause.</h1><p className="muted">Measured HTTP telemetry, dependency-aware ML and evidence-driven diagnosis.</p></div><label className="selectLabel">MONITORING SESSION<select value={selected} onChange={e=>{setSelected(e.target.value);setData(null);setForecast(null);}}><option value="auto">Follow newest session</option>{sessions.map(s=><option key={s.session_id} value={s.session_id}>{(s.archived?'Archived · ':'')+s.session_id.slice(0,8)+' · '+s.batches+' batches'+(s.root_candidate?' · '+title(s.root_candidate):'')}</option>)}</select><small>{fresh?'Last refresh '+fresh.toLocaleTimeString():'Waiting for API'}</small></label></section>
   {error&&<div className="notice" role="alert">{error}. Start the local FastAPI server. Existing values, if shown, are stale.</div>}
   {!data&&!error&&<div className="notice">No session yet. Run <code>python -m sentinel.live_demo</code> or replay recorded telemetry from another terminal.</div>}
+  {data?.archived&&<div className="notice">Viewing a read-only historical session from {new Date(data.created_at).toLocaleString()}. Its original alert settings and recorded evidence are preserved; no new telemetry or forecast is accepted. <button className="lab-link" disabled={deleting||!!error} onClick={deleteArchive}>{deleting?'Deleting…':'Delete archived session'}</button></div>}
+  {historyError&&<p className="notice" role="alert">{historyError}</p>}
+  {health?.history_persistent&&<p className="tiny muted">SQLite history enabled · {sessions.length}/32 stored sessions · {sessions.filter(s=>s.archived).length} restored archives</p>}
   <ExperimentLab api={API} enabled={!!health?.lab_enabled&&!error} onSession={id=>{setSelected(id);setData(null);setForecast(null);}}/>
   <section className="stats">
    {[[ 'SERVICES OBSERVED',entry?entry.services.length:'—','fixed six-service topology'],['DETECTOR SCORE',pct(entry?.detector_score),status],['REQUESTS / BATCH',entry?total:'—',entry?errors+' errors (including dependency calls)':'waiting for sample'],['INCIDENT RECORD',incident?title(incident.root_candidate):'—',incident?'First alert at batch '+incident.first_alert_tick:'No recorded alert']].map(([label,value,note])=><article className="stat" key={label}><small>{label}</small><strong>{value}</strong><p>{note}</p></article>)}
