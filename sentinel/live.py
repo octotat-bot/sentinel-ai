@@ -128,7 +128,7 @@ def serve(service, base_port):
 
 
 def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
-            requests=4, warmup=5, fault_ticks=6, recovery=3):
+            requests=4, warmup=5, fault_ticks=6, recovery=3, on_batch=None):
     if episodes < 3 or requests < 1 or min(warmup,fault_ticks,recovery) < 1:
         raise ValueError("need >=3 episodes, positive phase lengths and requests")
     if not 1024 <= base_port <= 65530:
@@ -189,10 +189,14 @@ def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
                     if any(status==599 for status,_ in responses):
                         raise RuntimeError("gateway transport failure; adjust local workload")
                     elapsed = time.perf_counter()-start
+                    batch=[]
                     for service in SERVICES:
                         metrics = snapshot(service)
                         telemetry.append({"episode":ep,"tick":tick,"service":service,
                                           "interval_seconds":elapsed,**metrics})
+                        batch.append({"service":service,**metrics})
+                    if on_batch is not None:
+                        on_batch(ep,tick,batch)
                 print(f"[{ep+1}/{episodes}] {kind} root={root or 'healthy'}",flush=True)
     finally:
         for p in procs:
