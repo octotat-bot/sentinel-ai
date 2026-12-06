@@ -1,67 +1,112 @@
 # SENTINEL
 
-Dependency-aware incident intelligence | Milestone 01
+**Dependency-aware incident detection and root-cause intelligence.**
 
-A reproducible AI/ML research prototype for detecting abnormal service behavior and ranking likely root causes in a distributed application. This milestone uses synthetic telemetry, not production telemetry or real running microservices. No paid APIs or GPU required.
+A reproducible, local AI/ML research prototype that measures HTTP service telemetry, detects incidents from causal features, ranks root-cause candidates using a service dependency graph, and presents evidence in an interactive dashboard.
 
-## Quick start (macOS)
+## Results
 
-Requires Python 3.10–3.12 recommended and a terminal. From the project directory:
+| Evaluation | Result |
+|---|---|
+| Synthetic telemetry (240 episodes) | Detection F1 89.40%; synthetic-only baseline |
+| RCAEval RE1-OB (125 recorded benchmark cases) | Retrospective Top-1 88% vs 80% largest-shift baseline; 25 test cases |
+| Local HTTP experiment (90 episodes) | Event F1 95.65%; graph-aware RF Top-1 11/12 end-to-end |
+| Independent capture (45 episodes, +50% requests per batch) | Event F1 98.31%; 29/30 incidents detected; 0/15 healthy episodes alerted |
+| Independent root ranking | Graph-feature RF and directed GNN both 29/30 end-to-end; 29/29 conditional on detection |
+| Forecast research (64 episodes) | Test precision 40%, recall 35.29%, 4/9 measurable breach onsets warned; not reliable for operational alerts |
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
-python -m sentinel --episodes 240 --seed 42
+The reported local results were supplied by the project owner. These are controlled fixed-topology experiments, not production reliability guarantees. Known healthy calibration, two tested diagnosis fault types, small samples and uncalibrated scores limit generalization. The RCAEval model uses known onset; the local diagnosis model does not. See the detailed reports in [docs](docs).
+
+## Architecture
+
+```mermaid
+flowchart LR
+ A[Six local HTTP services] --> B[Measured batch telemetry]
+ B --> C[Causal feature extraction]
+ C --> D[RF incident detector]
+ C --> E[Graph-feature RF ranker]
+ D --> F[First-alert policy]
+ E --> F
+ F --> G[FastAPI session API]
+ G --> H[Next.js dashboard]
+ B -. optional .-> I[Experimental latency forecast]
+ I -. research scores only .-> H
 ```
 
-The final command generates a labelled dataset, trains both models, and evaluates on held-out episodes. Generated files are excluded from Git.
+The directed GNN and node-only MLP are research alternatives. The default graph-feature RF tied the GNN in the measured evaluations with a simpler runtime. The database and cache services are lightweight HTTP stand-ins, not actual database products. There is no deployed OpenTelemetry collector, production authentication or persistent incident store.
 
-| Output | Description |
+## Quick start
+
+Python 3.10–3.12 recommended, Node.js 20.9+ (supported LTS recommended), npm. No paid API or GPU required.
+
+```bash
+git clone https://github.com/octotat-bot/sentinel-ai.git
+cd sentinel-ai
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-api.txt
+python -m unittest discover -s tests -v
+python -m sentinel.live collect --episodes 90 --out artifacts/live_full
+python -m sentinel.live_ml --data artifacts/live_full
+```
+
+The last two commands generate fresh HTTP measurements, train the diagnosis models and save local artifacts. If the model already exists, skip retraining. Timing and scores can vary across captures. Do not load untrusted joblib files.
+
+Terminal 1, repository root:
+```bash
+source .venv/bin/activate
+python -m uvicorn sentinel.api:app --host 127.0.0.1 --port 8000
+```
+
+Terminal 2, repository root:
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:3000. API docs: http://127.0.0.1:8000/docs.
+
+Terminal 3, repository root:
+```bash
+source .venv/bin/activate
+python -m sentinel.live_demo
+```
+
+The demo creates separate healthy, delay and HTTP error sessions, streams unlabeled measurements to inference, and shuts down its own local service processes. Select a session to inspect its first alert. All servers must remain local-only. Do not expose fault controls or the API to untrusted networks.
+
+## Reproduce research
+
+| Experiment | Protocol |
 |---|---|
-| `artifacts/telemetry.csv` | Synthetic service-level time series and ground truth |
-| `artifacts/models.joblib` | Trained Isolation Forest and Random Forest plus threshold |
-| `artifacts/evaluation.json` | Held-out metrics and episode-level diagnostics |
-| `artifacts/splits.json` | Reproducible episode membership |
-
-Only load joblib files you generated or trust; serialized models can execute code on loading.
-
-## Research design
-
-Six connected services produce CPU, memory, latency and error-rate measurements. Four fault signatures propagate from failed dependencies to upstream callers with variable lag, severity and background load. Healthy episodes are included. The graph is fixed for this milestone.
-
-1. Generate telemetry with known incident root labels.
-2. Build causal rolling-window features relative to the initial healthy calibration period. Include dependency and caller features.
-3. Partition complete episodes into training, validation and test sets (70/15/15); no windows from a held-out episode enter training.
-4. Fit Isolation Forest on unaffected training windows. Choose its score threshold on validation data only.
-5. Fit a Random Forest root-cause ranker on labelled training windows. Compare it against a simple largest-shift baseline.
-6. Evaluate service-window detection and incident ranking, report false alerts and detection delays.
-
-## Example run
-
-See [`docs/example-evaluation.json`](docs/example-evaluation.json) for the actual seed-42 reference run on 240 synthetic episodes. Your results may differ with package versions. The ranker is evaluated at the first alert **after known onset** (a retrospective evaluation), and at a fixed horizon after onset. Neither metric should be presented as fully online production accuracy. Healthy-episode alerts and early alerts are reported separately. The strong ranking scores reflect this simplified simulator, not validated real-world generalization.
+| Synthetic baseline | [Research plan](docs/research-plan.md) and [reference metrics](docs/example-evaluation.json) |
+| RCAEval | [Benchmark results](docs/rcaeval-m02-results.json); install huggingface_hub and pyarrow, then run python -m sentinel.benchmark |
+| Local telemetry | [Capture](docs/live-m03.md), [causal training](docs/live-m03b.md) |
+| Neural comparison | [GNN protocol](docs/m04-gnn.md), [exploratory results](docs/m04-exploratory-results.json), [independent holdout](docs/m04-holdout-results.json) |
+| Application | [API](docs/m05-api.md), [dashboard](docs/m05-dashboard.md) |
+| Forecast research | [Protocol](docs/m06-forecast.md), [results](docs/m06-forecast-results.json), [optional integration](docs/m06-integration.md) |
 
 ## Project layout
 
 ```text
 sentinel/
-  simulate.py       # fault injection in a numerical simulator
-  features.py       # rolling telemetry and graph-neighbor features
-  pipeline.py       # training, validation, evaluation, persistence
-  __main__.py       # command-line entry point
-tests/              # reproducibility, split isolation, feature causality, graph and label tests
-docs/               # reference results and research plan
+  simulate.py           numerical simulator
+  pipeline.py           synthetic ML baseline
+  benchmark.py          RCAEval retrospective ranking
+  live.py               measured HTTP experiments
+  live_ml.py            detector and graph-feature ranker
+  gnn.py                directed neural ranking and ablation
+  api.py                local inference sessions
+  replay.py             recorded telemetry streaming
+  live_demo.py          live collector integration
+  forecast.py           experimental latency prediction
+  forecast_inference.py optional research scoring
+frontend/               Next.js monitoring console
+tests/                  automated tests
+docs/                   methods, results and limitations
+artifacts/              generated locally, excluded from Git
 ```
 
-## Next milestones
+## Scope and future work
 
-- M02: integrate public RCAEval telemetry with a separate data adapter; compare on actual labelled benchmark incidents and test domain shift.
-- M03: instrument real containerized microservices with OpenTelemetry, collect independent faults, and evaluate streaming alerts including false alarms.
-- M04: compare graph-aware ranking against non-graph baselines; add a GNN only if justified by the data and experiments.
-- M05: FastAPI inference and Next.js incident dashboard; live fault demonstration.
-- M06: evaluate forecasting as a separate research extension, document limitations and reproduce results.
-
-## Owner's first task
-
-Run the quick-start commands. Open the evaluation JSON. Explain why episode-level splits matter, why validation sets thresholds, and why a high synthetic accuracy is not evidence of production reliability. Share the results before moving on to real telemetry.
+This prototype records a single first-alert incident per session. Scores are not calibrated confidence; incident records are not proof of causal diagnosis or recovery. Forecast scores are disabled by default and never trigger operational alerts. Remaining work includes validating the optional forecast integration, larger independent captures, unseen topologies and fault types, standard telemetry instrumentation, persistent storage, production hardening, and formal academic reporting. Preserve negative results and never optimize against the already observed test sets.
