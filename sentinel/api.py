@@ -1,0 +1,229 @@
+"""M05a — loopback-only inference service for measured HTTP telemetry.
+
+Run: python -m uvicorn sentinel.api:app --host 127.0.0.1 --port 8000
+One first-alert incident per session; start a new session for each experiment.
+"""
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+import math
+import os
+from pathlib import Path
+from threading import RLock
+from typing import Literal
+from uuid import uuid4
+
+import joblib
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .live import SERVICES, DEPENDENCIES
+from .live_ml import OWN, GRAPH, GLOBAL, features, global_features
+
+Service = Literal["gateway","orders","auth","payments","database","cache"]
+MAX_SESSIONS = 32
+MAX_TICKS = 300
+
+
+class ServiceMetric(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    service: Service
+    request_count: int = Field(ge=0,le=1000000,strict=True)
+    error_count: int = Field(ge=0,le=1000000,strict=True)
+    error_rate: float | None = Field(default=None,ge=0,le=1)
+    latency_mean_ms: float | None = Field(default=None,ge=0,le=1000000)
+    latency_p95_ms: float | None = Field(default=None,ge=0,le=1000000)
+
+    @model_validator(mode="after")
+    def validate_metric(self):
+        if self.error_count > self.request_count:
+            raise ValueError("error_count exceeds request_count")
+        values = (self.error_rate,self.latency_mean_ms,self.latency_p95_ms)
+        if self.request_count == 0:
+            if any(v is not None for v in values):
+                raise ValueError("zero traffic requires null error_rate and latencies")
+        elif any(v is None for v in values):
+            raise ValueError("observed traffic requires rate and latencies")
+        elif not math.isclose(self.error_rate,self.error_count/self.request_count,
+                              rel_tol=1e-6,abs_tol=1e-8):
+            raise ValueError("error_rate must equal error_count / request_count")
+        return self
+
+
+class TelemetryBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tick: int = Field(ge=0,lt=MAX_TICKS,strict=True)
+    services: list[ServiceMetric] = Field(min_length=6,max_length=6)
+
+    @model_validator(mode="after")
+    def validate_services(self):
+        if set(x.service for x in self.services)!=set(SERVICES):
+            raise ValueError("exactly one metric record per service is required")
+        return self
+
+
+def validate_bundle(bundle):
+    expected={"own_features":OWN,"graph_features":GRAPH,"global_features":GLOBAL}
+    for k,v in expected.items():
+        if list(bundle[k]) != list(v):
+            raise ValueError("incompatible model feature contract: "+k)
+    for key,cols in (("detector",GLOBAL),("graph_ranker",OWN+GRAPH)):
+        model=bundle[key]
+        if list(model.classes_)!=[0,1] or list(model.feature_names_in_)!=list(cols):
+            raise ValueError("incompatible model: "+key)
+    if not 0<=float(bundle["threshold"])<=1 or not 1<=int(bundle["persistence"])<=10:
+        raise ValueError("invalid alert policy")
+    if not 2<=int(bundle["calibration"])<MAX_TICKS:
+        raise ValueError("invalid calibration")
+    return bundle
+
+
+def load_bundle(path):
+    # joblib is executable serialization. Load only locally generated trusted files.
+    return validate_bundle(joblib.load(path))
+
+
+@dataclass
+class Session:
+    id: str
+    rows: list = field(default_factory=list)
+    timeline: list = field(default_factory=list)
+    incident: dict | None = None
+    streak: int = 0
+
+
+class Engine:
+    def __init__(self,bundle):
+        self.bundle=validate_bundle(bundle)
+        self.sessions={}
+        self.lock=RLock()
+        self.calibration=int(bundle["calibration"])
+        self.threshold=float(bundle["threshold"])
+        self.persistence=int(bundle["persistence"])
+
+    def create(self):
+        with self.lock:
+            if len(self.sessions)>=MAX_SESSIONS:
+                raise HTTPException(409,"session limit reached; delete an old session")
+            s=Session(uuid4().hex)
+            self.sessions[s.id]=s
+            return self.view(s)
+
+    def get(self,sid):
+        if sid not in self.sessions:
+            raise HTTPException(404,"session not found")
+        return self.sessions[sid]
+
+    def view(self,s):
+        latest=s.timeline[-1] if s.timeline else None
+        return {"session_id":s.id,"next_tick":len(s.timeline),
+                "calibration_ticks":self.calibration,"threshold":self.threshold,
+                "persistence":self.persistence,"latest":latest,
+                "incident":s.incident,"timeline":list(s.timeline)}
+
+    def ingest(self,sid,batch):
+        with self.lock:
+            s=self.get(sid)
+            if batch.tick!=len(s.timeline):
+                raise HTTPException(409,f"expected tick {len(s.timeline)}")
+            if batch.tick<self.calibration and any(
+                    m.request_count==0 or m.error_count>0 for m in batch.services):
+                raise HTTPException(422,"calibration requires healthy observed traffic")
+            metrics=[m.model_dump() for m in batch.services]
+            candidate=s.rows+[dict(episode=0,tick=batch.tick,**m) for m in metrics]
+            score=None
+            streak=s.streak
+            incident=s.incident
+            ranked=[]
+            status="calibrating"
+            if batch.tick>=self.calibration:
+                f=features(pd.DataFrame(candidate),self.calibration)
+                current=f[f.tick==batch.tick].copy()
+                g=global_features(current)
+                score=float(self.bundle["detector"].predict_proba(g[GLOBAL])[0,1])
+                streak=streak+1 if score>=self.threshold else 0
+                status="suspected" if streak else "normal"
+                current["rank_score"]=self.bundle["graph_ranker"].predict_proba(
+                    current[OWN+GRAPH])[:,1]
+                current=current.sort_values(["rank_score","service"],ascending=[False,True])
+                for row in current.itertuples():
+                    ranked.append({"service":row.service,"score":float(row.rank_score),
+                        "evidence":{"latency_ratio":None if row.latency_missing else float(row.latency_ratio),
+                                    "error_rate_delta":float(row.error_delta),
+                                    "traffic_ratio":float(row.count_ratio),
+                                    "no_traffic":bool(row.no_traffic),
+                                    "dependency_error_delta_max":float(row.dep_error_delta_max),
+                                    "caller_error_delta_max":float(row.caller_error_delta_max)},
+                        "dependencies":list(DEPENDENCIES[row.service])})
+                if incident is None and streak>=self.persistence:
+                    incident={"first_alert_tick":batch.tick,"detector_score":score,
+                              "root_candidate":ranked[0]["service"],
+                              "ranking":ranked,
+                              "recommendation":"Inspect the ranked service and its dependencies using the measured evidence before making changes.",
+                              "note":"Scores are uncalibrated model outputs; this is a diagnosis candidate, not confirmed causality."}
+                if incident is not None:
+                    status="incident_recorded"
+            entry={"tick":batch.tick,"status":status,"detector_score":score,
+                   "streak":streak,"services":metrics,"ranking":ranked}
+            # Commit state only after successful inference and validation.
+            s.rows=candidate
+            s.timeline.append(entry)
+            s.streak=streak
+            s.incident=incident
+            return {"session_id":sid,"next_tick":batch.tick+1,"latest":entry,"incident":incident}
+
+
+def create_app(bundle=None):
+    @asynccontextmanager
+    async def lifespan(app):
+        app.state.engine=Engine(bundle if bundle is not None else load_bundle(
+            Path(os.environ.get("SENTINEL_MODEL_PATH","artifacts/live_ml/models.joblib"))))
+        yield
+
+    app=FastAPI(title="SENTINEL inference",version="0.5.0",lifespan=lifespan)
+    app.add_middleware(CORSMiddleware,
+                       allow_origins=["http://localhost:3000","http://127.0.0.1:3000"],
+                       allow_methods=["GET","POST","DELETE"],allow_headers=["Content-Type"])
+
+    def engine(request):
+        return request.app.state.engine
+
+    @app.get("/health")
+    def health(request:Request):
+        e=engine(request)
+        return {"status":"ready","model":"graph_features_rf","detector":"supervised_random_forest",
+                "calibration_ticks":e.calibration,"threshold":e.threshold,"persistence":e.persistence,
+                "scope":"controlled fixed-topology HTTP experiment; one first alert per session"}
+
+    @app.get("/topology")
+    def topology():
+        return {"services":list(SERVICES),"edges":[{"caller":s,"dependency":d}
+                    for s in SERVICES for d in DEPENDENCIES[s]]}
+
+    @app.post("/sessions",status_code=201)
+    def create(request:Request):
+        return engine(request).create()
+
+    @app.get("/sessions/{sid}")
+    def get(sid:str,request:Request):
+        e=engine(request)
+        with e.lock:
+            return e.view(e.get(sid))
+
+    @app.delete("/sessions/{sid}")
+    def delete(sid:str,request:Request):
+        e=engine(request)
+        with e.lock:
+            e.get(sid)
+            del e.sessions[sid]
+        return {"deleted":True}
+
+    @app.post("/sessions/{sid}/telemetry")
+    def ingest(sid:str,batch:TelemetryBatch,request:Request):
+        return engine(request).ingest(sid,batch)
+
+    return app
+
+
+app=create_app()
