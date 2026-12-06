@@ -5,6 +5,7 @@ One first-alert incident per session; start a new session for each experiment.
 """
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import math
 import logging
 import os
@@ -23,6 +24,7 @@ from .live import SERVICES, DEPENDENCIES
 from .live_ml import OWN, GRAPH, GLOBAL, features, global_features
 from .forecast_inference import load_forecast, validate_forecast, predict_forecast
 from .lab import Lab, LabBusy
+from .storage import SessionStore
 
 logger = logging.getLogger(__name__)
 
@@ -102,22 +104,41 @@ class Session:
     timeline: list = field(default_factory=list)
     incident: dict | None = None
     streak: int = 0
+    created_at: str = field(default_factory=lambda:datetime.now(timezone.utc).isoformat())
+    policy: dict = field(default_factory=dict)
+    archived: bool = False
 
 
 class Engine:
-    def __init__(self,bundle):
+    def __init__(self,bundle,store=None):
         self.bundle=validate_bundle(bundle)
         self.sessions={}
         self.lock=RLock()
         self.calibration=int(bundle["calibration"])
         self.threshold=float(bundle["threshold"])
         self.persistence=int(bundle["persistence"])
+        self.store=store
+        if store is not None:
+            for sid,created,payload in store.load():
+                timeline=payload["timeline"]
+                rows=[dict(episode=0,tick=t["tick"],**m)
+                      for t in timeline for m in t["services"]]
+                self.sessions[sid]=Session(id=sid,created_at=created,rows=rows,
+                    timeline=timeline,incident=payload["incident"],streak=payload["streak"],
+                    policy=payload["policy"],archived=True)
+
+    def persist(self,s,timeline,incident,streak):
+        if self.store is not None:
+            self.store.save(s.id,s.created_at,{"timeline":timeline,"incident":incident,
+                            "streak":streak,"policy":s.policy})
 
     def create(self):
         with self.lock:
             if len(self.sessions)>=MAX_SESSIONS:
                 raise HTTPException(409,"session limit reached; delete an old session")
-            s=Session(uuid4().hex)
+            s=Session(uuid4().hex,policy={"calibration_ticks":self.calibration,
+                      "threshold":self.threshold,"persistence":self.persistence})
+            self.persist(s,[],None,0)
             self.sessions[s.id]=s
             return self.view(s)
 
@@ -129,13 +150,14 @@ class Engine:
     def view(self,s):
         latest=s.timeline[-1] if s.timeline else None
         return {"session_id":s.id,"next_tick":len(s.timeline),
-                "calibration_ticks":self.calibration,"threshold":self.threshold,
-                "persistence":self.persistence,"latest":latest,
+                **s.policy,"created_at":s.created_at,"archived":s.archived,"latest":latest,
                 "incident":s.incident,"timeline":list(s.timeline)}
 
     def ingest(self,sid,batch):
         with self.lock:
             s=self.get(sid)
+            if s.archived:
+                raise HTTPException(409,"restored sessions are read-only; create a new session")
             if batch.tick!=len(s.timeline):
                 raise HTTPException(409,f"expected tick {len(s.timeline)}")
             if batch.tick<self.calibration and any(
@@ -177,7 +199,8 @@ class Engine:
                     status="incident_recorded"
             entry={"tick":batch.tick,"status":status,"detector_score":score,
                    "streak":streak,"services":metrics,"ranking":ranked}
-            # Commit state only after successful inference and validation.
+            # Persist atomically before advancing in-memory state.
+            self.persist(s,s.timeline+[entry],incident,streak)
             s.rows=candidate
             s.timeline.append(entry)
             s.streak=streak
@@ -185,11 +208,13 @@ class Engine:
             return {"session_id":sid,"next_tick":batch.tick+1,"latest":entry,"incident":incident}
 
 
-def create_app(bundle=None, forecast_bundle=None, lab_enabled=None):
+def create_app(bundle=None, forecast_bundle=None, lab_enabled=None, storage_path=None):
     @asynccontextmanager
     async def lifespan(app):
+        path=storage_path if storage_path is not None else (os.environ.get("SENTINEL_DB_PATH","artifacts/sentinel.sqlite3") if bundle is None else None)
+        store=SessionStore(path) if path else None
         app.state.engine=Engine(bundle if bundle is not None else load_bundle(
-            Path(os.environ.get("SENTINEL_MODEL_PATH","artifacts/live_ml/models.joblib"))))
+            Path(os.environ.get("SENTINEL_MODEL_PATH","artifacts/live_ml/models.joblib"))),store)
         app.state.forecast = None
         app.state.forecast_error = False
         try:
@@ -213,7 +238,7 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None):
             if app.state.lab is not None:
                 app.state.lab.close()
 
-    app=FastAPI(title="SENTINEL inference",version="0.7.0",lifespan=lifespan)
+    app=FastAPI(title="SENTINEL inference",version="0.8.0",lifespan=lifespan)
     app.add_middleware(CORSMiddleware,
                        allow_origins=["http://localhost:3000","http://127.0.0.1:3000"],
                        allow_methods=["GET","POST","DELETE"],allow_headers=["Content-Type"])
@@ -226,6 +251,7 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None):
         e=engine(request)
         return {"status":"ready","model":"graph_features_rf","detector":"supervised_random_forest",
                 "calibration_ticks":e.calibration,"threshold":e.threshold,"persistence":e.persistence,
+                "history_persistent":e.store is not None,
                 "lab_enabled":request.app.state.lab is not None,
                 "forecast_enabled":request.app.state.forecast is not None,
                 "forecast_load_error":request.app.state.forecast_error,
@@ -260,7 +286,7 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None):
     def list_sessions(request:Request):
         e=engine(request)
         with e.lock:
-            return {"sessions":[{"session_id":s.id,"batches":len(s.timeline),
+            return {"sessions":[{"session_id":s.id,"batches":len(s.timeline),"created_at":s.created_at,"archived":s.archived,
                     "root_candidate":s.incident["root_candidate"] if s.incident else None}
                     for s in reversed(list(e.sessions.values()))]}
 
@@ -278,7 +304,10 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None):
     def forecast(sid:str,request:Request):
         e=engine(request)
         with e.lock:
-            rows=list(e.get(sid).rows)
+            session=e.get(sid)
+            if session.archived:
+                return {"status":"unavailable","score":None,"reason":"Forecast recomputation is disabled for archived sessions."}
+            rows=list(session.rows)
         if request.app.state.forecast_error:
             return {"status":"unavailable","score":None,"reason":"Forecast artifact failed to load."}
         try:
@@ -297,6 +326,8 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None):
                 raise HTTPException(409,"cannot delete a running lab session")
         with e.lock:
             e.get(sid)
+            if e.store is not None:
+                e.store.delete(sid)
             del e.sessions[sid]
         return {"deleted":True}
 
