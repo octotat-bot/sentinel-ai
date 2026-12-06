@@ -1,0 +1,40 @@
+{
+  "dataset": "synthetic simulator only",
+  "seed": 42,
+  "episode_counts": {
+    "train": 168,
+    "validation": 36,
+    "test": 36
+  },
+  "threshold": 0.5295617052570892,
+  "test_detection": {
+    "precision": 0.9107656879677605,
+    "recall": 0.8779134295227525,
+    "f1": 0.8940378638033343,
+    "average_precision": 0.9508107008587642,
+    "false_positive_rate": 0.020124642949883146
+  },
+  "test_ranking": {
+    "fault_episodes": 27,
+    "missed_episodes": 0,
+    "episodes_with_pre_onset_alert": 4,
+    "healthy_episodes": 9,
+    "healthy_episodes_with_alert": 3,
+    "median_detection_delay_ticks": 3.0,
+    "first_post_onset_alert_ranking": {
+      "top1": 1.0,
+      "top3": 1.0,
+      "mrr": 1.0
+    },
+    "first_post_onset_largest_shift_baseline": {
+      "top1": 0.8148148148148148,
+      "top3": 1.0,
+      "mrr": 0.882716049382716
+    },
+    "fixed_horizon_ranking_oracle_onset": {
+      "top1": 1.0,
+      "top3": 1.0,
+      "mrr": 1.0
+    }
+  }
+}
