@@ -1,0 +1,53 @@
+{
+  "provenance": "Project owner's local reported run; not independently rerun",
+  "episodes": 45,
+  "seed": 731,
+  "requests_per_batch": 6,
+  "training_requests_per_batch": 4,
+  "alerts": {
+    "healthy_alert": 0,
+    "healthy_clear": 15,
+    "missed": 1,
+    "early_alert": 0,
+    "late_alert": 0,
+    "detected": 29,
+    "event_precision": 1,
+    "event_recall": 0.9666666666666667,
+    "event_f1": 0.9830508474576272,
+    "median_detection_delay_ticks": 2
+  },
+  "ranking": {
+    "heuristic": {
+      "top1_end_to_end": 0.8,
+      "top3_end_to_end": 0.9333333333333333,
+      "mrr_end_to_end": 0.8638888888888889,
+      "top1_conditional_on_detection": 0.8275862068965517
+    },
+    "service_only_rf": {
+      "top1_end_to_end": 0.7333333333333333,
+      "top3_end_to_end": 0.9666666666666667,
+      "mrr_end_to_end": 0.8444444444444444,
+      "top1_conditional_on_detection": 0.7586206896551724
+    },
+    "graph_features_rf": {
+      "top1_end_to_end": 0.9666666666666667,
+      "top3_end_to_end": 0.9666666666666667,
+      "mrr_end_to_end": 0.9666666666666667,
+      "top1_conditional_on_detection": 1
+    },
+    "node_mlp": {
+      "top1_end_to_end": 0.8666666666666667,
+      "top3_end_to_end": 0.9666666666666667,
+      "mrr_end_to_end": 0.9055555555555556,
+      "top1_conditional_on_detection": 0.896551724137931
+    },
+    "directed_gnn": {
+      "top1_end_to_end": 0.9666666666666667,
+      "top3_end_to_end": 0.9666666666666667,
+      "mrr_end_to_end": 0.9666666666666667,
+      "top1_conditional_on_detection": 1
+    }
+  },
+  "decision": "Deploy graph-feature Random Forest by default: equal observed ranking performance to GNN, simpler runtime. Retain GNN research alternative. Holdout now observed, do not reuse as confirmatory test.",
+  "limitations": "Small fixed-topology controlled experiment; not production reliability or unseen fault generalization. Detector missed one incident. Scores are not calibrated probabilities."
+}
