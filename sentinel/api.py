@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .live import SERVICES, DEPENDENCIES
 from .live_ml import OWN, GRAPH, GLOBAL, features, global_features
 from .forecast_inference import load_forecast, validate_forecast, predict_forecast
+from .lab import Lab, LabBusy
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,12 @@ class ServiceMetric(BaseModel):
                               rel_tol=1e-6,abs_tol=1e-8):
             raise ValueError("error_rate must equal error_count / request_count")
         return self
+
+
+class LabScenario(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    service: Service
+    fault: Literal["none","delay","error"]
 
 
 class TelemetryBatch(BaseModel):
@@ -178,7 +185,7 @@ class Engine:
             return {"session_id":sid,"next_tick":batch.tick+1,"latest":entry,"incident":incident}
 
 
-def create_app(bundle=None, forecast_bundle=None):
+def create_app(bundle=None, forecast_bundle=None, lab_enabled=None):
     @asynccontextmanager
     async def lifespan(app):
         app.state.engine=Engine(bundle if bundle is not None else load_bundle(
@@ -194,9 +201,19 @@ def create_app(bundle=None, forecast_bundle=None):
         except Exception:
             logger.exception("Experimental forecast failed to load; diagnosis remains available")
             app.state.forecast_error = True
-        yield
+        enabled=(os.environ.get("SENTINEL_ENABLE_LAB")=="1" if lab_enabled is None else lab_enabled)
+        e=app.state.engine
+        def read(sid):
+            with e.lock:
+                return e.view(e.get(sid))
+        app.state.lab=Lab(e.create,lambda sid,b:e.ingest(sid,TelemetryBatch.model_validate(b)),read) if enabled else None
+        try:
+            yield
+        finally:
+            if app.state.lab is not None:
+                app.state.lab.close()
 
-    app=FastAPI(title="SENTINEL inference",version="0.6.0",lifespan=lifespan)
+    app=FastAPI(title="SENTINEL inference",version="0.7.0",lifespan=lifespan)
     app.add_middleware(CORSMiddleware,
                        allow_origins=["http://localhost:3000","http://127.0.0.1:3000"],
                        allow_methods=["GET","POST","DELETE"],allow_headers=["Content-Type"])
@@ -209,9 +226,30 @@ def create_app(bundle=None, forecast_bundle=None):
         e=engine(request)
         return {"status":"ready","model":"graph_features_rf","detector":"supervised_random_forest",
                 "calibration_ticks":e.calibration,"threshold":e.threshold,"persistence":e.persistence,
+                "lab_enabled":request.app.state.lab is not None,
                 "forecast_enabled":request.app.state.forecast is not None,
                 "forecast_load_error":request.app.state.forecast_error,
                 "scope":"controlled fixed-topology HTTP experiment; one first alert per session"}
+
+    @app.get("/lab")
+    def lab_status(request:Request):
+        lab=request.app.state.lab
+        return lab.status() if lab is not None else {"status":"disabled"}
+
+    @app.post("/lab",status_code=202)
+    def lab_start(scenario:LabScenario,request:Request):
+        # This opt-in endpoint controls only the fixed loopback service lab.
+        if request.headers.get("origin") not in (None,"http://127.0.0.1:3000","http://localhost:3000"):
+            raise HTTPException(403,"untrusted browser origin")
+        lab=request.app.state.lab
+        if lab is None:
+            raise HTTPException(403,"local lab is disabled")
+        if engine(request).calibration>5:
+            raise HTTPException(409,"model calibration exceeds lab warm-up")
+        try:
+            return lab.start(scenario.service,scenario.fault)
+        except LabBusy as exc:
+            raise HTTPException(409,str(exc)) from exc
 
     @app.get("/topology")
     def topology():
@@ -252,6 +290,11 @@ def create_app(bundle=None, forecast_bundle=None):
     @app.delete("/sessions/{sid}")
     def delete(sid:str,request:Request):
         e=engine(request)
+        lab=request.app.state.lab
+        if lab is not None:
+            active=lab.status()
+            if active.get("status")=="running" and active.get("session_id")==sid:
+                raise HTTPException(409,"cannot delete a running lab session")
         with e.lock:
             e.get(sid)
             del e.sessions[sid]
