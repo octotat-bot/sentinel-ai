@@ -15,14 +15,14 @@ async function get(path,signal){
 function Topology({entry,incident}){
  const metrics=Object.fromEntries((entry?.services||[]).map(m=>[m.service,m]));
  const rank=Object.fromEntries((entry?.ranking||[]).map(m=>[m.service,m]));
- const root=incident?.root_candidate;
+ const root=entry?.streak>0?incident?.root_candidate:null;
  return <svg className="topology" viewBox="0 0 520 280" role="img" aria-label="Service dependency graph, arrows point to dependencies">
   <defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6Z" fill="#657889"/></marker></defs>
   {EDGES.map(([a,b])=>{const [x,y]=POS[a],[xx,yy]=POS[b];const dx=xx-x,dy=yy-y;const k=1/Math.max(Math.abs(dx)/59,Math.abs(dy)/23);return <line key={a+b} x1={x+dx*k} y1={y+dy*k} x2={xx-dx*k*1.05} y2={yy-dy*k*1.05} stroke="#657889" strokeWidth="1.4" markerEnd="url(#arrow)"/>;})}
   {Object.entries(POS).map(([s,[x,y]])=>{const m=metrics[s],e=rank[s]?.evidence;
    const degraded=m&&(m.error_count>0||e?.latency_ratio>=2||e?.no_traffic);
    const color=s===root?'#ff806d':degraded?'#f6c16f':m?'#75d9b2':'#657889';
-   return <g key={s}><rect x={x-59} y={y-23} width="118" height="46" rx="7" fill="#15202b" stroke={color}/><circle cx={x-47} cy={y-7} r="3.5" fill={color}/><text x={x+4} y={y-3} fontSize="11" fill="#ecf1f5" textAnchor="middle">{title(s)}</text><text x={x} y={y+12} fontSize="10" fill={color} textAnchor="middle">{m?num(m.latency_mean_ms)+' ms':'No sample'}</text></g>;
+   return <g key={s}><rect x={x-59} y={y-23} width="118" height="46" rx="7" fill="#15202b" stroke={color}/><circle cx={x-47} cy={y-7} r="3.5" fill={color}/><text x={x+4} y={y-3} fontSize="11" fill="#ecf1f5" textAnchor="middle">{title(s)}</text><text x={x} y={y+12} fontSize="10" fill={color} textAnchor="middle">{m?.latency_mean_ms!=null?num(m.latency_mean_ms)+' ms':m?'No traffic':'No sample'}</text></g>;
   })}
  </svg>;
 }
@@ -67,7 +67,7 @@ export default function Page(){
   <section className="stats">
    {[[ 'SERVICES OBSERVED',entry?entry.services.length:'—','fixed six-service topology'],['DETECTOR SCORE',pct(entry?.detector_score),status],['REQUESTS / BATCH',entry?total:'—',entry?errors+' errors (including dependency calls)':'waiting for sample'],['INCIDENT RECORD',incident?title(incident.root_candidate):'—',incident?'First alert at batch '+incident.first_alert_tick:'No recorded alert']].map(([label,value,note])=><article className="stat" key={label}><small>{label}</small><strong>{value}</strong><p>{note}</p></article>)}
   </section>
-  <section className="two"><article className="panel"><div className="panelhead"><h2>Dependency topology</h2><span>CALLER → DEPENDENCY</span></div><Topology entry={entry} incident={incident}/><p className="legend"><span className="green">● Observed</span><span className="amber">● Elevated / no traffic</span><span className="red">● Recorded root candidate</span></p><p className="muted tiny">Colors describe measured symptoms and the stored candidate, not verified service health.</p></article>
+  <section className="two"><article className="panel"><div className="panelhead"><h2>Dependency topology</h2><span>CALLER → DEPENDENCY</span></div><Topology entry={entry} incident={incident}/><p className="legend"><span className="green">● Observed</span><span className="amber">● Elevated / no traffic</span><span className="red">● Recorded candidate while score elevated</span></p><p className="muted tiny">Colors describe current measured symptoms. Historical candidates remain in the incident record, not the live graph.</p></article>
   <article className="panel"><div className="panelhead"><h2>Detector timeline</h2><span>THRESHOLD {pct(data?.threshold??health?.threshold)}</span></div><ScoreChart timeline={timeline} threshold={data?.threshold??.9} alert={incident?.first_alert_tick}/><p className="muted tiny">Scores are uncalibrated. Alert policy requires {data?.persistence??health?.persistence??'—'} consecutive above-threshold batches. Batches are not seconds.</p></article></section>
   <section className="two bottom"><article className="panel"><div className="panelhead"><h2>Root cause analysis</h2><span>{incident?'INCIDENT SNAPSHOT':'AWAITING ALERT'}</span></div>
    {incident?<><div className="root"><span>LEADING CANDIDATE</span><h3>{title(incident.root_candidate)}</h3><p>First alert · batch {incident.first_alert_tick}</p></div><div className="ranklist">{ranking.map((m,i)=><div className="rank" key={m.service}><span className="index">{String(i+1).padStart(2,'0')}</span><div><strong>{title(m.service)}</strong><small>{m.evidence.no_traffic?'No observed traffic':num(m.evidence.latency_ratio,2)+'× latency'} · error change {num(m.evidence.error_rate_delta*100,1)} pp</small><div className="track"><div style={{width:pct(m.score)}}/></div></div><strong>{pct(m.score)}</strong></div>)}</div><p className="recommend">{incident.recommendation}</p><p className="tiny muted">{incident.note}</p></>:<div className="empty">The trained detector will record an incident when its alert policy is satisfied.</div>}
