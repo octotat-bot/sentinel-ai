@@ -1,0 +1,116 @@
+{
+  "provenance": "Project owner's reported local terminal output; not independently rerun",
+  "protocol": "Frozen M03 detector and splits; train-only normalization; validation-loss early stopping; three-seed ensemble",
+  "train_snapshots": 216,
+  "validation_snapshots": 72,
+  "seeds": [
+    7,
+    17,
+    42
+  ],
+  "fit_history": {
+    "node_mlp": [
+      {
+        "seed": 7,
+        "best_epoch": 100,
+        "validation_loss": 0.0008149798959493637
+      },
+      {
+        "seed": 17,
+        "best_epoch": 100,
+        "validation_loss": 0.00016628947923891246
+      },
+      {
+        "seed": 42,
+        "best_epoch": 98,
+        "validation_loss": 0.00040505584911443293
+      }
+    ],
+    "directed_gnn": [
+      {
+        "seed": 7,
+        "best_epoch": 5,
+        "validation_loss": 0.08811512589454651
+      },
+      {
+        "seed": 17,
+        "best_epoch": 100,
+        "validation_loss": 0.010636348277330399
+      },
+      {
+        "seed": 42,
+        "best_epoch": 100,
+        "validation_loss": 0.005882228258997202
+      }
+    ]
+  },
+  "validation": {
+    "episodes": 18,
+    "detected": 12,
+    "fault_episodes": 12,
+    "healthy_alerts": 0,
+    "healthy_episodes": 6,
+    "top1_end_to_end": {
+      "heuristic": 0.75,
+      "service_only_rf": 0.9166666666666666,
+      "graph_features_rf": 1,
+      "node_mlp": 1,
+      "directed_gnn": 1
+    }
+  },
+  "exploratory_m03_test": {
+    "episodes": 18,
+    "detected": 11,
+    "fault_episodes": 12,
+    "healthy_alerts": 0,
+    "healthy_episodes": 6,
+    "missed": 1,
+    "event_f1": 0.9565217391304348,
+    "median_detection_delay_ticks": 2,
+    "ranking": {
+      "heuristic": {
+        "correct_top1": 9,
+        "top1_end_to_end": 0.75,
+        "top3_end_to_end": 0.9166666666666666,
+        "mrr_end_to_end": 0.8194444444444445,
+        "top1_conditional_on_detection": 0.8181818181818182
+      },
+      "service_only_rf": {
+        "correct_top1": 8,
+        "top1_end_to_end": 0.6666666666666666,
+        "top3_end_to_end": 0.9166666666666666,
+        "mrr_end_to_end": 0.7916666666666666,
+        "top1_conditional_on_detection": 0.7272727272727273
+      },
+      "graph_features_rf": {
+        "correct_top1": 11,
+        "top1_end_to_end": 0.9166666666666666,
+        "top3_end_to_end": 0.9166666666666666,
+        "mrr_end_to_end": 0.9166666666666666,
+        "top1_conditional_on_detection": 1
+      },
+      "node_mlp": {
+        "correct_top1": 10,
+        "top1_end_to_end": 0.8333333333333334,
+        "top3_end_to_end": 0.9166666666666666,
+        "mrr_end_to_end": 0.875,
+        "top1_conditional_on_detection": 0.9090909090909091
+      },
+      "directed_gnn": {
+        "correct_top1": 11,
+        "top1_end_to_end": 0.9166666666666666,
+        "top3_end_to_end": 0.9166666666666666,
+        "mrr_end_to_end": 0.9166666666666666,
+        "top1_conditional_on_detection": 1
+      }
+    }
+  },
+  "interpretation": "GNN ties graph-feature RF and exceeds node MLP by one incident. Node MLP has lower validation loss at all three seeds; GNN superiority is not established. Original test already examined, so results exploratory. Do not tune using upcoming holdout.",
+  "planned_holdout": {
+    "episodes": 45,
+    "seed": 731,
+    "requests_per_batch": 6,
+    "training_requests_per_batch": 4,
+    "scope": "fresh controlled HTTP telemetry, changed load and root sequence, same topology and fault families"
+  }
+}
