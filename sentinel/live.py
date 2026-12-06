@@ -45,17 +45,21 @@ class State:
     def __init__(self):
         self.lock = threading.Lock()
         self.fault = "none"
+        self.delay_ms = 120.
         self.samples = []
 
     def record(self, status, elapsed):
         with self.lock:
             self.samples.append((status, elapsed))
 
-    def set_fault(self, fault):
+    def set_fault(self, fault, delay_ms=120.):
         if fault not in ("none", "delay", "error"):
             raise ValueError("unknown fault")
+        if isinstance(delay_ms,bool) or not isinstance(delay_ms,(int,float)) or not 0 <= delay_ms <= 180:
+            raise ValueError("delay_ms must be a finite number between 0 and 180")
         with self.lock:
             self.fault = fault
+            self.delay_ms = float(delay_ms)
 
     def snapshot(self):
         with self.lock:
@@ -96,8 +100,9 @@ def serve(service, base_port):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 1024:
                     raise ValueError("invalid payload length")
-                state.set_fault(json.loads(self.rfile.read(length))["fault"])
-            except (ValueError, KeyError, TypeError):
+                body = json.loads(self.rfile.read(length))
+                state.set_fault(body["fault"],body.get("delay_ms",120.))
+            except (ValueError, KeyError, TypeError, AttributeError):
                 return self.respond(400, {"error":"invalid fault"})
             self.respond(200, {"ok":True})
 
@@ -111,10 +116,11 @@ def serve(service, base_port):
             start = time.perf_counter()
             with state.lock:
                 fault = state.fault
+                delay_ms = state.delay_ms
             # Actual HTTP latency and responses are measured, not generated values.
             time.sleep(.003)
             if fault == "delay":
-                time.sleep(.12)
+                time.sleep(delay_ms/1000.)
             if fault == "error":
                 status = 503
             else:
@@ -127,10 +133,38 @@ def serve(service, base_port):
     server.serve_forever()
 
 
+def forecast_schedule(kind, rng, warmup, fault_ticks, recovery):
+    """Bounded, randomized latency interventions; never model inputs."""
+    total=warmup+fault_ticks+recovery
+    values=[0.]*total
+    if kind=="none":
+        return values
+    start=warmup+rng.randint(0,3)
+    length=rng.randint(5,8)
+    peak=rng.uniform(65,150)
+    if kind=="ramp":
+        for i in range(length):
+            values[start+i]=peak*(i+1)/length*rng.uniform(.85,1.10)
+    elif kind=="pulse":
+        length=rng.randint(2,4)
+        peak=rng.uniform(5,55)
+        for i in range(length):
+            values[start+i]=peak*(i+1)/length
+    elif kind=="abrupt":
+        for i in range(length):
+            values[start+i]=peak
+    else:
+        raise ValueError("unknown forecast scenario")
+    return values
+
+
 def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
-            requests=4, warmup=5, fault_ticks=6, recovery=3, on_batch=None):
+            requests=4, warmup=5, fault_ticks=6, recovery=3, on_batch=None,
+            forecast_profiles=False):
     if episodes < 3 or requests < 1 or min(warmup,fault_ticks,recovery) < 1:
         raise ValueError("need >=3 episodes, positive phase lengths and requests")
+    if forecast_profiles and (warmup<5 or fault_ticks<12 or recovery<3):
+        raise ValueError("forecast profiles require warmup>=5, fault_ticks>=12, recovery>=3")
     if not 1024 <= base_port <= 65530:
         raise ValueError("base port outside permitted range")
     out = Path(out)
@@ -157,8 +191,8 @@ def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
                 raise RuntimeError("services failed readiness checks")
             time.sleep(.1)
 
-        def control(service, fault):
-            status, _ = call(ports[service],"/fault",{"fault":fault})
+        def control(service, fault, delay_ms=120.):
+            status, _ = call(ports[service],"/fault",{"fault":fault,"delay_ms":delay_ms})
             if status != 200:
                 raise RuntimeError(f"fault control failed: {service}")
 
@@ -171,19 +205,27 @@ def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
         with ThreadPoolExecutor(max_workers=min(requests,8)) as pool:
             for ep in range(episodes):
                 # Cycle healthy/delay/error for coverage; vary roots independently.
-                kind = ("none","delay","error")[ep%3]
+                kind = (("none","ramp","pulse","abrupt")[ep%4] if forecast_profiles
+                        else ("none","delay","error")[ep%3])
                 root = None if kind=="none" else rng.choice(SERVICES)
+                schedule = forecast_schedule(kind,rng,warmup,fault_ticks,recovery) if forecast_profiles else None
+                active = [i for i,v in enumerate(schedule or []) if v>0]
+                onset=(active[0] if active else None) if forecast_profiles else (warmup if root else None)
+                end=(active[-1]+1 if active else None) if forecast_profiles else (warmup+fault_ticks if root else None)
                 manifest.append({"episode":ep,"root":root,"fault":kind,
-                                 "onset_tick":None if root is None else warmup,
-                                 "recovery_tick":None if root is None else warmup+fault_ticks})
+                                 "onset_tick":onset,"recovery_tick":end})
                 for service in SERVICES:
                     control(service,"none")
                     snapshot(service)
                 for tick in range(warmup+fault_ticks+recovery):
-                    if root and tick==warmup:
-                        control(root,kind)
-                    if root and tick==warmup+fault_ticks:
-                        control(root,"none")
+                    if root and forecast_profiles:
+                        value=schedule[tick]
+                        control(root,"delay" if value>0 else "none",value)
+                    elif root:
+                        if tick==warmup:
+                            control(root,kind)
+                        if tick==warmup+fault_ticks:
+                            control(root,"none")
                     start = time.perf_counter()
                     responses = list(pool.map(lambda _:call(ports["gateway"]),range(requests)))
                     if any(status==599 for status,_ in responses):
@@ -218,6 +260,8 @@ def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
     (out/"incidents.json").write_text(json.dumps(manifest,indent=2)+"\n")
     report={"dataset":"local HTTP fault-injection experiment",
             "seed":seed,"episodes":episodes,"services":len(SERVICES),
+            "profile":"forecast" if forecast_profiles else "abrupt_diagnosis",
+            "requests_per_batch":requests,
             "ticks_per_episode":warmup+fault_ticks+recovery,
             "telemetry_rows":len(telemetry),
             "http_requests_observed":sum(r["request_count"] for r in telemetry),
@@ -246,6 +290,7 @@ def main():
     capture.add_argument("--warmup",type=int,default=5)
     capture.add_argument("--fault-ticks",type=int,default=6)
     capture.add_argument("--recovery",type=int,default=3)
+    capture.add_argument("--forecast-profiles",action="store_true")
     args=vars(parser.parse_args())
     command=args.pop("command")
     if command=="serve":
