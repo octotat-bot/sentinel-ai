@@ -1,4 +1,6 @@
 import unittest
+from tempfile import TemporaryDirectory
+from pathlib import Path
 import numpy as np
 try:
     from fastapi.testclient import TestClient
@@ -69,3 +71,29 @@ class APITests(unittest.TestCase):
             self.assertEqual(c.post(endpoint,json=batch(0,True)).status_code,422)
             self.assertEqual(c.get(f"/sessions/{sid}").json()["next_tick"],0)
             self.assertEqual(c.post(endpoint,json=batch(0)).status_code,200)
+
+    def test_history_survives_restart_and_delete(self):
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/"history.sqlite3"
+            with TestClient(create_app(bundle(),lab_enabled=False,storage_path=path)) as c:
+                self.assertTrue(c.get("/health").json()["history_persistent"])
+                sid=c.post("/sessions").json()["session_id"]
+                endpoint=f"/sessions/{sid}/telemetry"
+                for t in range(5):
+                    self.assertEqual(c.post(endpoint,json=batch(t,t>=3)).status_code,200)
+                before=c.get(f"/sessions/{sid}").json()
+                self.assertEqual(before["incident"]["root_candidate"],"cache")
+            changed=bundle()
+            changed["threshold"]=.75
+            with TestClient(create_app(changed,lab_enabled=False,storage_path=path)) as c:
+                after=c.get(f"/sessions/{sid}").json()
+                self.assertTrue(after["archived"])
+                self.assertEqual(after["timeline"],before["timeline"])
+                self.assertEqual(after["incident"],before["incident"])
+                self.assertEqual(after["threshold"],before["threshold"])
+                self.assertTrue(c.get("/sessions").json()["sessions"][0]["archived"])
+                self.assertEqual(c.post(endpoint,json=batch(5)).status_code,409)
+                self.assertEqual(c.get(f"/sessions/{sid}/forecast").json()["status"],"unavailable")
+                self.assertEqual(c.delete(f"/sessions/{sid}").status_code,200)
+            with TestClient(create_app(bundle(),lab_enabled=False,storage_path=path)) as c:
+                self.assertEqual(c.get(f"/sessions/{sid}").status_code,404)
