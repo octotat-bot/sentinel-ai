@@ -1,0 +1,152 @@
+{
+  "m04-holdout-results.json": {
+    "provenance": "Project owner's local reported run; not independently rerun",
+    "episodes": 45,
+    "seed": 731,
+    "requests_per_batch": 6,
+    "training_requests_per_batch": 4,
+    "alerts": {
+      "healthy_alert": 0,
+      "healthy_clear": 15,
+      "missed": 1,
+      "early_alert": 0,
+      "late_alert": 0,
+      "detected": 29,
+      "event_precision": 1,
+      "event_recall": 0.9666666666666667,
+      "event_f1": 0.9830508474576272,
+      "median_detection_delay_ticks": 2
+    },
+    "ranking": {
+      "heuristic": {
+        "top1_end_to_end": 0.8,
+        "top3_end_to_end": 0.9333333333333333,
+        "mrr_end_to_end": 0.8638888888888889,
+        "top1_conditional_on_detection": 0.8275862068965517
+      },
+      "service_only_rf": {
+        "top1_end_to_end": 0.7333333333333333,
+        "top3_end_to_end": 0.9666666666666667,
+        "mrr_end_to_end": 0.8444444444444444,
+        "top1_conditional_on_detection": 0.7586206896551724
+      },
+      "graph_features_rf": {
+        "top1_end_to_end": 0.9666666666666667,
+        "top3_end_to_end": 0.9666666666666667,
+        "mrr_end_to_end": 0.9666666666666667,
+        "top1_conditional_on_detection": 1
+      },
+      "node_mlp": {
+        "top1_end_to_end": 0.8666666666666667,
+        "top3_end_to_end": 0.9666666666666667,
+        "mrr_end_to_end": 0.9055555555555556,
+        "top1_conditional_on_detection": 0.896551724137931
+      },
+      "directed_gnn": {
+        "top1_end_to_end": 0.9666666666666667,
+        "top3_end_to_end": 0.9666666666666667,
+        "mrr_end_to_end": 0.9666666666666667,
+        "top1_conditional_on_detection": 1
+      }
+    },
+    "decision": "Deploy graph-feature Random Forest by default: equal observed ranking performance to GNN, simpler runtime. Retain GNN research alternative. Holdout now observed, do not reuse as confirmatory test.",
+    "limitations": "Small fixed-topology controlled experiment; not production reliability or unseen fault generalization. Detector missed one incident. Scores are not calibrated probabilities."
+  },
+  "m06-forecast-results.json": {
+    "provenance": "Project owner's reported local terminal output; not independently rerun",
+    "dataset": "measured local HTTP latency interventions",
+    "seed": 42,
+    "episodes": {
+      "train": 38,
+      "validation": 13,
+      "test": 13
+    },
+    "target": "new gateway mean latency breach within two batches while below limit",
+    "threshold": 0.55,
+    "near_threshold": 0.7,
+    "validation_f1": {
+      "persistence": 0,
+      "near_threshold": 0.5714285714285714,
+      "linear_trend": 0.4166666666666667,
+      "random_forest": 0.5517241379310345
+    },
+    "test": {
+      "eligible_batches": 155,
+      "positive_batches": 17,
+      "breach_onsets_evaluable": 9,
+      "scenarios": {
+        "abrupt": 4,
+        "ramp": 3,
+        "none": 3,
+        "pulse": 3
+      },
+      "methods": {
+        "persistence": {
+          "precision": 0,
+          "recall": 0,
+          "f1": 0,
+          "false_warning_batches": 0,
+          "onsets_warned": 0,
+          "median_warning_lead_batches": null,
+          "average_precision": 0.34009804746820066
+        },
+        "near_threshold": {
+          "precision": 0.42857142857142855,
+          "recall": 0.17647058823529413,
+          "f1": 0.25,
+          "false_warning_batches": 4,
+          "onsets_warned": 3,
+          "median_warning_lead_batches": 1,
+          "average_precision": 0.34009804746820066
+        },
+        "linear_trend": {
+          "precision": 0.5,
+          "recall": 0.17647058823529413,
+          "f1": 0.2608695652173913,
+          "false_warning_batches": 3,
+          "onsets_warned": 3,
+          "median_warning_lead_batches": 1,
+          "average_precision": 0.36701239365859584
+        },
+        "random_forest": {
+          "precision": 0.4,
+          "recall": 0.35294117647058826,
+          "f1": 0.375,
+          "false_warning_batches": 9,
+          "onsets_warned": 4,
+          "median_warning_lead_batches": 2,
+          "average_precision": 0.4943742937449893
+        }
+      }
+    },
+    "decision": "Forecast RF remains optional, research-only; near-threshold heuristic had higher validation F1. No operational alerts. Test is now observed; new independent evaluation needed for any improvement claim."
+  },
+  "rcaeval-m02-results.json": {
+    "source": "phamquiluan/RCAEval",
+    "revision": "8b6c06a7a15bcecdbf70b611a13b789c5925dc17",
+    "dataset": "RE1-OB",
+    "protocol": "known onset; 300 seconds before and 60 seconds after injection; retrospective ranking",
+    "split": "repetitions 1-3 train, 4 validation, 5 test",
+    "train_cases": 75,
+    "skipped": [],
+    "validation": {
+      "cases": 25,
+      "top1": 0.84,
+      "top3": 0.96,
+      "mrr": 0.91
+    },
+    "test_model": {
+      "cases": 25,
+      "top1": 0.88,
+      "top3": 0.92,
+      "mrr": 0.92
+    },
+    "test_baseline": {
+      "cases": 25,
+      "top1": 0.8,
+      "top3": 0.96,
+      "mrr": 0.8833333333333334
+    },
+    "provenance": "Project owner's local run; reported terminal summary, not independently rerun. Full incident-level predictions remain in local artifacts."
+  }
+}
