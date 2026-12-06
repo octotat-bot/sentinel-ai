@@ -33,7 +33,7 @@ flowchart LR
  I -. research scores only .-> H
 ```
 
-The directed GNN and node-only MLP are research alternatives. The default graph-feature RF tied the GNN in the measured evaluations with a simpler runtime. The database and cache services are lightweight HTTP stand-ins, not actual database products. There is no deployed OpenTelemetry collector, production authentication or persistent incident store.
+The directed GNN and node-only MLP are research alternatives. The default graph-feature RF tied the GNN in the measured evaluations with a simpler runtime. The database and cache services are lightweight HTTP stand-ins, not actual database products. There is no deployed OpenTelemetry collector or production authentication. Session history is stored in local SQLite and restored read-only after restart.
 
 ## Quick start
 
@@ -83,7 +83,7 @@ The demo creates separate healthy, delay and HTTP error sessions, streams unlabe
 | RCAEval | [Benchmark results](docs/rcaeval-m02-results.json); install huggingface_hub and pyarrow, then run python -m sentinel.benchmark |
 | Local telemetry | [Capture](docs/live-m03.md), [causal training](docs/live-m03b.md) |
 | Neural comparison | [GNN protocol](docs/m04-gnn.md), [exploratory results](docs/m04-exploratory-results.json), [independent holdout](docs/m04-holdout-results.json) |
-| Application | [API](docs/m05-api.md), [dashboard](docs/m05-dashboard.md) |
+| Application | [API](docs/m05-api.md), [dashboard](docs/m05-dashboard.md), [interactive lab](docs/m07-lab.md), [persistent history](docs/m08-history.md) |
 | Forecast research | [Protocol](docs/m06-forecast.md), [results](docs/m06-forecast-results.json), [optional integration](docs/m06-integration.md) |
 
 ## Project layout
@@ -109,4 +109,4 @@ artifacts/              generated locally, excluded from Git
 
 ## Scope and future work
 
-This prototype records a single first-alert incident per session. Scores are not calibrated confidence; incident records are not proof of causal diagnosis or recovery. Forecast scores are disabled by default and never trigger operational alerts. Remaining work includes validating the optional forecast integration, larger independent captures, unseen topologies and fault types, standard telemetry instrumentation, persistent storage, production hardening, and formal academic reporting. Preserve negative results and never optimize against the already observed test sets.
+This prototype records a single first-alert incident per session. Scores are not calibrated confidence; incident records are not proof of causal diagnosis or recovery. Forecast scores are disabled by default and never trigger operational alerts. Remaining work includes validating the optional forecast integration, larger independent captures, unseen topologies and fault types, standard telemetry instrumentation, production hardening, and formal academic reporting. Preserve negative results and never optimize against the already observed test sets.
