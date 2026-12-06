@@ -201,6 +201,14 @@ def create_app(bundle=None):
         return {"services":list(SERVICES),"edges":[{"caller":s,"dependency":d}
                     for s in SERVICES for d in DEPENDENCIES[s]]}
 
+    @app.get("/sessions")
+    def list_sessions(request:Request):
+        e=engine(request)
+        with e.lock:
+            return {"sessions":[{"session_id":s.id,"batches":len(s.timeline),
+                    "root_candidate":s.incident["root_candidate"] if s.incident else None}
+                    for s in reversed(list(e.sessions.values()))]}
+
     @app.post("/sessions",status_code=201)
     def create(request:Request):
         return engine(request).create()
