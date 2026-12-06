@@ -160,9 +160,13 @@ def forecast_schedule(kind, rng, warmup, fault_ticks, recovery):
 
 def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
             requests=4, warmup=5, fault_ticks=6, recovery=3, on_batch=None,
-            forecast_profiles=False):
-    if episodes < 3 or requests < 1 or min(warmup,fault_ticks,recovery) < 1:
-        raise ValueError("need >=3 episodes, positive phase lengths and requests")
+            forecast_profiles=False, scenario=None):
+    if scenario is not None:
+        root,kind=scenario
+        if episodes!=1 or forecast_profiles or kind not in ("none","delay","error") or (kind=="none" and root is not None) or (kind!="none" and root not in SERVICES):
+            raise ValueError("invalid single-episode demo scenario")
+    if episodes < (1 if scenario is not None else 3) or requests < 1 or min(warmup,fault_ticks,recovery) < 1:
+        raise ValueError("invalid episode or phase count")
     if forecast_profiles and (warmup<5 or fault_ticks<12 or recovery<3):
         raise ValueError("forecast profiles require warmup>=5, fault_ticks>=12, recovery>=3")
     if not 1024 <= base_port <= 65530:
@@ -208,6 +212,8 @@ def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
                 kind = (("none","ramp","pulse","abrupt")[ep%4] if forecast_profiles
                         else ("none","delay","error")[ep%3])
                 root = None if kind=="none" else rng.choice(SERVICES)
+                if scenario is not None:
+                    root,kind=scenario
                 schedule = forecast_schedule(kind,rng,warmup,fault_ticks,recovery) if forecast_profiles else None
                 active = [i for i,v in enumerate(schedule or []) if v>0]
                 onset=(active[0] if active else None) if forecast_profiles else (warmup if root else None)
