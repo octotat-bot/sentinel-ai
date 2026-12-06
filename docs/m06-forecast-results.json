@@ -1,0 +1,69 @@
+{
+  "provenance": "Project owner's reported local terminal output; not independently rerun",
+  "dataset": "measured local HTTP latency interventions",
+  "seed": 42,
+  "episodes": {
+    "train": 38,
+    "validation": 13,
+    "test": 13
+  },
+  "target": "new gateway mean latency breach within two batches while below limit",
+  "threshold": 0.55,
+  "near_threshold": 0.7,
+  "validation_f1": {
+    "persistence": 0,
+    "near_threshold": 0.5714285714285714,
+    "linear_trend": 0.4166666666666667,
+    "random_forest": 0.5517241379310345
+  },
+  "test": {
+    "eligible_batches": 155,
+    "positive_batches": 17,
+    "breach_onsets_evaluable": 9,
+    "scenarios": {
+      "abrupt": 4,
+      "ramp": 3,
+      "none": 3,
+      "pulse": 3
+    },
+    "methods": {
+      "persistence": {
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "false_warning_batches": 0,
+        "onsets_warned": 0,
+        "median_warning_lead_batches": null,
+        "average_precision": 0.34009804746820066
+      },
+      "near_threshold": {
+        "precision": 0.42857142857142855,
+        "recall": 0.17647058823529413,
+        "f1": 0.25,
+        "false_warning_batches": 4,
+        "onsets_warned": 3,
+        "median_warning_lead_batches": 1,
+        "average_precision": 0.34009804746820066
+      },
+      "linear_trend": {
+        "precision": 0.5,
+        "recall": 0.17647058823529413,
+        "f1": 0.2608695652173913,
+        "false_warning_batches": 3,
+        "onsets_warned": 3,
+        "median_warning_lead_batches": 1,
+        "average_precision": 0.36701239365859584
+      },
+      "random_forest": {
+        "precision": 0.4,
+        "recall": 0.35294117647058826,
+        "f1": 0.375,
+        "false_warning_batches": 9,
+        "onsets_warned": 4,
+        "median_warning_lead_batches": 2,
+        "average_precision": 0.4943742937449893
+      }
+    }
+  },
+  "decision": "Forecast RF remains optional, research-only; near-threshold heuristic had higher validation F1. No operational alerts. Test is now observed; new independent evaluation needed for any improvement claim."
+}
