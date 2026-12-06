@@ -1,0 +1,28 @@
+{
+  "source": "phamquiluan/RCAEval",
+  "revision": "8b6c06a7a15bcecdbf70b611a13b789c5925dc17",
+  "dataset": "RE1-OB",
+  "protocol": "known onset; 300 seconds before and 60 seconds after injection; retrospective ranking",
+  "split": "repetitions 1-3 train, 4 validation, 5 test",
+  "train_cases": 75,
+  "skipped": [],
+  "validation": {
+    "cases": 25,
+    "top1": 0.84,
+    "top3": 0.96,
+    "mrr": 0.91
+  },
+  "test_model": {
+    "cases": 25,
+    "top1": 0.88,
+    "top3": 0.92,
+    "mrr": 0.92
+  },
+  "test_baseline": {
+    "cases": 25,
+    "top1": 0.8,
+    "top3": 0.96,
+    "mrr": 0.8833333333333334
+  },
+  "provenance": "Project owner's local run; reported terminal summary, not independently rerun. Full incident-level predictions remain in local artifacts."
+}
