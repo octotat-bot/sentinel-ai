@@ -24,10 +24,10 @@ def preflight(root=ROOT, env=None):
     if not (root / model).is_file():
         problems.append("Missing diagnosis model: " + str(model) + ". Train only if it does not already exist.")
     if not (root / "frontend/node_modules/next").is_dir():
-        problems.append("Frontend dependencies missing: cd frontend && npm install")
+        problems.append("Frontend dependencies missing: cd frontend && npm ci")
     for name in ("fastapi", "uvicorn", "joblib", "pandas", "sklearn"):
         if importlib.util.find_spec(name) is None:
-            problems.append("Missing Python package " + name + ": python -m pip install -r requirements-api.txt")
+            problems.append("Missing Python package " + name + ": python -m pip install --require-hashes -r requirements-api.lock")
     if not shutil.which("npm") or not shutil.which("node"):
         problems.append("Node.js and npm are required.")
     else:
@@ -122,7 +122,7 @@ def main():
     backend=frontend=None
     try:
         backend=subprocess.Popen([sys.executable,"-m","uvicorn","sentinel.api:app",
-              "--host","127.0.0.1","--port","8000","--workers","1"],cwd=ROOT,env=env,start_new_session=True)
+              "--host","127.0.0.1","--port","8000","--workers","1","--no-proxy-headers"],cwd=ROOT,env=env,start_new_session=True)
         ready(backend,API+"/health",lambda:stopping)
         frontend=subprocess.Popen(["npm","run","dev"],cwd=ROOT/"frontend",env=env,start_new_session=True)
         ready(frontend,UI,lambda:stopping,timeout=120)
