@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import patch
+import json
+import sqlite3
 from tempfile import TemporaryDirectory
 from pathlib import Path
 import numpy as np
@@ -105,3 +108,53 @@ class APITests(unittest.TestCase):
             self.assertEqual(c.get("/sessions").json()["sessions"],[])
             self.assertEqual(c.post("/sessions",headers={"Origin":"http://localhost:3000"}).status_code,201)
             self.assertEqual(c.post("/sessions",headers={"Origin":"http://127.0.0.1:8000"}).status_code,201)
+
+    def test_review_legacy_archive_and_conflict(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "history.sqlite3"
+            with TestClient(create_app(bundle(), storage_path=path)) as c:
+                sid = c.post("/sessions").json()["session_id"]
+                session = f"/sessions/{sid}"
+                update = {"revision": 0, "status": "investigating", "note": "Check cache latency"}
+                self.assertEqual(c.put(session + "/review", json=update).status_code, 409)
+                for tick in range(5):
+                    c.post(session + "/telemetry", json=batch(tick, tick >= 3)).raise_for_status()
+                evidence = c.get(session).json()["incident"]
+            # Reproduce the original on-disk snapshot format.
+            with sqlite3.connect(path) as db:
+                payload = json.loads(db.execute("SELECT payload FROM sessions").fetchone()[0])
+                del payload["review"], payload["experiment"]
+                db.execute("UPDATE sessions SET payload=?", (json.dumps(payload),))
+            app = create_app(bundle(), storage_path=path)
+            with TestClient(app) as c:
+                endpoint = session + "/review"
+                self.assertEqual(c.put(endpoint, json=update, headers={"Origin":"https://example.org"}).status_code, 403)
+                self.assertEqual(c.put(endpoint, json={**update, "note": "x"*2001}).status_code, 422)
+                with patch.object(app.state.engine.store, "save", side_effect=sqlite3.OperationalError):
+                    with self.assertRaises(sqlite3.OperationalError):
+                        c.put(endpoint, json=update)
+                saved = c.put(endpoint, json=update).json()
+                self.assertEqual(saved["revision"], 1)
+                self.assertEqual(c.put(endpoint, json=update).status_code, 409)
+            with TestClient(create_app(bundle(), storage_path=path)) as c:
+                restored = c.get(session).json()
+                self.assertTrue(restored["archived"])
+                self.assertEqual(restored["review"], saved)
+                self.assertEqual(restored["incident"], evidence)
+                self.assertEqual(c.get("/sessions").json()["sessions"][0]["review_status"], "investigating")
+
+    def test_interrupted_lab_is_archived(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "history.sqlite3"
+            app = create_app(bundle(), storage_path=path)
+            with TestClient(app) as c:
+                sid = app.state.engine.create({"status":"running","fault":"delay"})["session_id"]
+                self.assertEqual(c.delete(f"/sessions/{sid}").status_code, 409)
+            with TestClient(create_app(bundle(), storage_path=path)) as c:
+                experiment = c.get(f"/sessions/{sid}").json()["experiment"]
+                self.assertEqual(experiment, {"status":"interrupted","fault":"delay"})
+
+    def test_only_loopback_peers_can_write(self):
+        with TestClient(create_app(bundle()), client=("192.0.2.1", 40000)) as c:
+            self.assertEqual(c.post("/sessions").status_code, 403)
+            self.assertEqual(c.get("/sessions").json()["sessions"], [])

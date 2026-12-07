@@ -15,10 +15,11 @@ class LabBusy(RuntimeError):
 
 
 class Lab:
-    def __init__(self,create_session,ingest,read_session,collector=collect,delay=.65):
+    def __init__(self,create_session,ingest,read_session,finish_experiment,collector=collect,delay=.65):
         self.create_session=create_session
         self.ingest=ingest
         self.read_session=read_session
+        self.finish_experiment=finish_experiment
         self.collector=collector
         self.delay=delay
         self.lock=RLock()
@@ -36,9 +37,10 @@ class Lab:
         with self.lock:
             if self.stop.is_set() or (self.current and self.current["status"]=="running"):
                 raise LabBusy("An experiment is already running or the lab is closing.")
-            sid=self.create_session()["session_id"]
             root=None if fault=="none" else service
             run_id=uuid4().hex
+            sid=self.create_session({"run_id":run_id,"status":"running",
+                                     "fault":fault,"selected_service":root})["session_id"]
             self.current={"status":"running","run_id":run_id,"session_id":sid,
                           "phase":"starting","batches":0,"total_batches":14,
                           "fault":fault,"selected_service":root}
@@ -75,10 +77,16 @@ class Lab:
                 outcome="early or late alert"
             else:
                 outcome="correct root" if predicted==root else "incorrect root"
-            update(status="complete",phase="finished",predicted_service=predicted,
-                   alert_tick=alert_tick,outcome=outcome)
+            verdict = dict(status="complete", predicted_service=predicted,
+                           alert_tick=alert_tick, outcome=outcome)
+            self.finish_experiment(sid, verdict)
+            update(phase="finished", **verdict)
         except Exception:
             logger.exception("Local lab experiment stopped")
+            try:
+                self.finish_experiment(sid, {"status": "failed"})
+            except Exception:
+                logger.exception("Could not save terminal experiment status")
             update(status="failed",phase="stopped",
                    error="Experiment stopped. Check backend logs, port availability and session limits.")
 

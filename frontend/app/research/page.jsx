@@ -1,3 +1,4 @@
+import ConsoleHeader from '../ConsoleHeader';
 import Link from 'next/link';
 import results from './results.json';
 
@@ -13,8 +14,8 @@ function Metric({label,value,note}){
 export default function Research(){
  const a=holdout.alerts,b=benchmark.test_model,h=benchmark.test_baseline;
  return <main>
-  <header><div className="brand"><div className="mark">S</div><div><strong>SENTINEL<span> / 02</span></strong><small>RESEARCH & VALIDATION</small></div></div><nav className="console-nav"><Link href="/">Live console</Link><Link href="/research" aria-current="page">Research</Link></nav></header>
-  <section className="intro"><div><p className="eyebrow">EXPERIMENTS / EVIDENCE</p><h1>Measure the claim.</h1><p className="muted">Recorded experimental results, model ablations and the limits of the evidence.</p></div></section>
+  <ConsoleHeader current="research"/>
+  <section className="intro"><div><h1>Research results</h1><p className="muted">Model comparisons from the recorded experiments.</p></div></section>
   <div className="notice">Research snapshot from the project owner's reported local runs. These are fixed historical measurements, not live service metrics or production guarantees.</div>
   <section className="stats">
    <Metric label="INCIDENT F1" value={pct(a.event_f1)} note="Independent local capture"/>

@@ -4,7 +4,7 @@ Run: python -m uvicorn sentinel.api:app --host 127.0.0.1 --port 8000
 One first-alert incident per session; start a new session for each experiment.
 """
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 import math
 import logging
@@ -67,6 +67,17 @@ class LabScenario(BaseModel):
     fault: Literal["none","delay","error"]
 
 
+class ReviewUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=0, strict=True)
+    status: Literal["open", "investigating", "resolved"]
+    note: str = Field(max_length=2000)
+
+
+def initial_review():
+    return {"revision": 0, "status": "open", "note": "", "updated_at": None}
+
+
 class TelemetryBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tick: int = Field(ge=0,lt=MAX_TICKS,strict=True)
@@ -110,6 +121,8 @@ class Session:
     created_at: str = field(default_factory=lambda:datetime.now(timezone.utc).isoformat())
     policy: dict = field(default_factory=dict)
     archived: bool = False
+    review: dict = field(default_factory=initial_review)
+    experiment: dict | None = None
 
 
 class Engine:
@@ -124,22 +137,25 @@ class Engine:
         if store is not None:
             for sid,created,payload in store.load():
                 timeline=payload["timeline"]
-                rows=[dict(episode=0,tick=t["tick"],**m)
-                      for t in timeline for m in t["services"]]
-                self.sessions[sid]=Session(id=sid,created_at=created,rows=rows,
+                experiment = payload.get("experiment")
+                if experiment and experiment["status"] == "running":
+                    experiment = {**experiment, "status": "interrupted"}
+                self.sessions[sid]=Session(id=sid,created_at=created,
                     timeline=timeline,incident=payload["incident"],streak=payload["streak"],
-                    policy=payload["policy"],archived=True)
+                    policy=payload["policy"],archived=True,
+                    review=payload.get("review", initial_review()), experiment=experiment)
 
     def persist(self,s,timeline,incident,streak):
         if self.store is not None:
             self.store.save(s.id,s.created_at,{"timeline":timeline,"incident":incident,
-                            "streak":streak,"policy":s.policy})
+                            "streak":streak,"policy":s.policy,
+                            "review":s.review,"experiment":s.experiment})
 
-    def create(self):
+    def create(self, experiment=None):
         with self.lock:
             if len(self.sessions)>=MAX_SESSIONS:
                 raise HTTPException(409,"session limit reached; delete an old session")
-            s=Session(uuid4().hex,policy={"calibration_ticks":self.calibration,
+            s=Session(uuid4().hex,experiment=experiment,policy={"calibration_ticks":self.calibration,
                       "threshold":self.threshold,"persistence":self.persistence})
             self.persist(s,[],None,0)
             self.sessions[s.id]=s
@@ -154,7 +170,30 @@ class Engine:
         latest=s.timeline[-1] if s.timeline else None
         return {"session_id":s.id,"next_tick":len(s.timeline),
                 **s.policy,"created_at":s.created_at,"archived":s.archived,"latest":latest,
-                "incident":s.incident,"timeline":list(s.timeline)}
+                "incident":s.incident,"timeline":list(s.timeline),
+                "review":s.review if s.incident else None,"experiment":s.experiment}
+
+    def save_metadata(self, session):
+        # Called under the engine lock. Publish the replacement only after commit.
+        self.persist(session, session.timeline, session.incident, session.streak)
+        self.sessions[session.id] = session
+
+    def review_incident(self, sid, update):
+        with self.lock:
+            session = self.get(sid)
+            if not session.incident:
+                raise HTTPException(409, "This session has no recorded incident.")
+            if session.review["revision"] != update.revision:
+                raise HTTPException(409, "The review has changed. Load the latest review before saving.")
+            review = {"status": update.status, "note": update.note.strip(),
+                      "revision": update.revision + 1, "updated_at": datetime.now(timezone.utc).isoformat()}
+            self.save_metadata(replace(session, review=review))
+            return review
+
+    def finish_experiment(self, sid, fields):
+        with self.lock:
+            session = self.get(sid)
+            self.save_metadata(replace(session, experiment={**session.experiment, **fields}))
 
     def ingest(self,sid,batch):
         with self.lock:
@@ -234,7 +273,8 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None, storage_path
         def read(sid):
             with e.lock:
                 return e.view(e.get(sid))
-        app.state.lab=Lab(e.create,lambda sid,b:e.ingest(sid,TelemetryBatch.model_validate(b)),read) if enabled else None
+        app.state.lab=Lab(e.create,lambda sid,b:e.ingest(sid,TelemetryBatch.model_validate(b)),
+                          read,e.finish_experiment) if enabled else None
         try:
             yield
         finally:
@@ -244,13 +284,17 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None, storage_path
     app=FastAPI(title="SENTINEL inference",version="0.8.0",lifespan=lifespan)
     app.add_middleware(CORSMiddleware,
                        allow_origins=["http://localhost:3000","http://127.0.0.1:3000"],
-                       allow_methods=["GET","POST","DELETE"],allow_headers=["Content-Type"])
+                       allow_methods=["GET","POST","PUT","DELETE"],allow_headers=["Content-Type"])
 
     @app.middleware("http")
     async def guard_browser_writes(request:Request,call_next):
         origin=request.headers.get("origin")
-        if request.method not in ("GET","HEAD","OPTIONS") and origin is not None and origin not in LOCAL_ORIGINS:
-            return JSONResponse({"detail":"untrusted browser origin"},status_code=403)
+        if request.method not in ("GET","HEAD","OPTIONS"):
+            peer = request.client.host if request.client else None
+            if peer not in ("127.0.0.1", "::1") and not (bundle is not None and peer == "testclient"):
+                return JSONResponse({"detail":"local connections required"},status_code=403)
+            if origin is not None and origin not in LOCAL_ORIGINS:
+                return JSONResponse({"detail":"untrusted browser origin"},status_code=403)
         return await call_next(request)
 
     # Protect local browser clients from hostile Host headers (DNS rebinding).
@@ -280,8 +324,6 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None, storage_path
     @app.post("/lab",status_code=202)
     def lab_start(scenario:LabScenario,request:Request):
         # This opt-in endpoint controls only the fixed loopback service lab.
-        if request.headers.get("origin") is not None and request.headers.get("origin") not in LOCAL_ORIGINS:
-            raise HTTPException(403,"untrusted browser origin")
         lab=request.app.state.lab
         if lab is None:
             raise HTTPException(403,"local lab is disabled")
@@ -302,7 +344,10 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None, storage_path
         e=engine(request)
         with e.lock:
             return {"sessions":[{"session_id":s.id,"batches":len(s.timeline),"created_at":s.created_at,"archived":s.archived,
-                    "root_candidate":s.incident["root_candidate"] if s.incident else None}
+                    "root_candidate":s.incident["root_candidate"] if s.incident else None,
+                    "review_revision":s.review["revision"],
+                    "experiment_status":s.experiment["status"] if s.experiment else None,
+                    "review_status":s.review["status"] if s.incident else None}
                     for s in reversed(list(e.sessions.values()))]}
 
     @app.post("/sessions",status_code=201)
@@ -331,16 +376,17 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None, storage_path
             logger.exception("Experimental forecast inference failed")
             return {"status":"unavailable","score":None,"reason":"Forecast inference unavailable for this session."}
 
+    @app.put("/sessions/{sid}/review")
+    def review(sid: str, update: ReviewUpdate, request: Request):
+        return engine(request).review_incident(sid, update)
+
     @app.delete("/sessions/{sid}")
     def delete(sid:str,request:Request):
         e=engine(request)
-        lab=request.app.state.lab
-        if lab is not None:
-            active=lab.status()
-            if active.get("status")=="running" and active.get("session_id")==sid:
-                raise HTTPException(409,"cannot delete a running lab session")
         with e.lock:
-            e.get(sid)
+            s = e.get(sid)
+            if s.experiment and s.experiment["status"] == "running":
+                raise HTTPException(409,"cannot delete a running lab session")
             if e.store is not None:
                 e.store.delete(sid)
             del e.sessions[sid]

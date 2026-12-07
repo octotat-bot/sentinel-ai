@@ -2,7 +2,8 @@
 import {useEffect,useState} from 'react';
 import ExperimentLab from './ExperimentLab';
 import IncidentEvidence from './IncidentEvidence';
-import Link from 'next/link';
+import ConsoleHeader from './ConsoleHeader';
+import {IncidentIndex, IncidentReview} from './IncidentReview';
 const API=process.env.NEXT_PUBLIC_SENTINEL_API || 'http://127.0.0.1:8000';
 const NAMES={gateway:'API Gateway',orders:'Orders',auth:'Authentication',payments:'Payments',database:'Database',cache:'Cache'};
 const POS={gateway:[260,42],orders:[135,126],auth:[385,126],payments:[65,226],database:[220,226],cache:[385,226]};
@@ -19,15 +20,18 @@ function Topology({entry,incident}){
  const metrics=Object.fromEntries((entry?.services||[]).map(m=>[m.service,m]));
  const rank=Object.fromEntries((entry?.ranking||[]).map(m=>[m.service,m]));
  const root=entry?.streak>0?incident?.root_candidate:null;
- return <svg className="topology" viewBox="0 0 520 280" role="img" aria-label="Service dependency graph, arrows point to dependencies">
+ const [focus, setFocus] = useState('gateway');
+ const sample = metrics[focus];
+ return <><svg className="topology" viewBox="0 0 520 280" role="group" aria-label="Service dependency graph, arrows point to dependencies">
   <defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6Z" fill="#657889"/></marker></defs>
   {EDGES.map(([a,b])=>{const [x,y]=POS[a],[xx,yy]=POS[b];const dx=xx-x,dy=yy-y;const k=1/Math.max(Math.abs(dx)/59,Math.abs(dy)/23);return <line key={a+b} x1={x+dx*k} y1={y+dy*k} x2={xx-dx*k*1.05} y2={yy-dy*k*1.05} stroke="#657889" strokeWidth="1.4" markerEnd="url(#arrow)"/>;})}
   {Object.entries(POS).map(([s,[x,y]])=>{const m=metrics[s],e=rank[s]?.evidence;
    const degraded=m&&(m.error_count>0||e?.latency_ratio>=2||e?.no_traffic);
    const color=s===root?'#ff806d':degraded?'#f6c16f':m?'#75d9b2':'#657889';
-   return <g key={s}><rect x={x-59} y={y-23} width="118" height="46" rx="7" fill="#15202b" stroke={color}/><circle cx={x-47} cy={y-7} r="3.5" fill={color}/><text x={x+4} y={y-3} fontSize="11" fill="#ecf1f5" textAnchor="middle">{title(s)}</text><text x={x} y={y+12} fontSize="10" fill={color} textAnchor="middle">{m?.latency_mean_ms!=null?num(m.latency_mean_ms)+' ms':m?'No traffic':'No sample'}</text></g>;
+   const select = () => setFocus(s);
+   return <g key={s} role="button" tabIndex={0} aria-label={'Inspect '+title(s)} aria-pressed={focus===s} onClick={select} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();select();}}}><rect strokeWidth={focus===s?3:1} x={x-59} y={y-23} width="118" height="46" rx="7" fill="#15202b" stroke={color}/><circle cx={x-47} cy={y-7} r="3.5" fill={color}/><text x={x+4} y={y-3} fontSize="11" fill="#ecf1f5" textAnchor="middle">{title(s)}</text><text x={x} y={y+12} fontSize="10" fill={color} textAnchor="middle">{m?.latency_mean_ms!=null?num(m.latency_mean_ms)+' ms':m?'No traffic':'No sample'}</text></g>;
   })}
- </svg>;
+ </svg><div className="service-detail" aria-live="polite"><strong>{title(focus)}</strong><span>{sample ? sample.request_count+' requests · '+sample.error_count+' errors' : 'Awaiting telemetry'}</span><span>Calls {EDGES.filter(([from])=>from===focus).map(([,to])=>title(to)).join(', ')||'no downstream services'}</span></div></>;
 }
 function ScoreChart({timeline,threshold,alert}){
  const values=timeline.filter(t=>t.detector_score!=null);
@@ -45,22 +49,38 @@ function ScoreChart({timeline,threshold,alert}){
 export default function Page(){
  const [sessions,setSessions]=useState([]),[selected,setSelected]=useState('auto'),[data,setData]=useState(null),[error,setError]=useState(''),[health,setHealth]=useState(null),[fresh,setFresh]=useState(null),[forecast,setForecast]=useState(null),[historyError,setHistoryError]=useState(''),[deleting,setDeleting]=useState(false);
  useEffect(()=>{
-  let stopped=false,timer,controller;
+  let stopped=false,timer,controller,lastKey='',cached=null,previousForecast=null;
   async function poll(){
    controller=new AbortController();
    const timeout=setTimeout(()=>controller.abort(),4500);
    try{
     const [h,l]=await Promise.all([get('/health',controller.signal),get('/sessions',controller.signal)]);
-    const id=selected==='auto'?l.sessions[0]?.session_id:selected;
-    const d=id?await get('/sessions/'+encodeURIComponent(id),controller.signal):null;
-    if(!stopped){setHealth(h);setSessions(l.sessions);setData(d);setError('');setFresh(new Date());}
-    const prediction=id&&h.forecast_enabled?await get('/sessions/'+encodeURIComponent(id)+'/forecast',controller.signal).catch(()=>({status:'unavailable',score:null})):null;
-    if(!stopped)setForecast(prediction&&prediction.tick!=null&&prediction.tick!==d?.latest?.tick?{status:'updating',score:null}:prediction);
+    const row=selected==='auto'?l.sessions[0]:l.sessions.find(s=>s.session_id===selected);
+    if(!row && selected!=='auto' && !stopped){setSelected('auto');setData(null);setForecast(null);return;}
+    const key=JSON.stringify([row,h.forecast_enabled,h.forecast_load_error]);
+    if(key!==lastKey){
+     const path=row?'/sessions/'+encodeURIComponent(row.session_id):null;
+     const d=path?await get(path,controller.signal):null;
+     let retryForecast=false;
+     const prediction=path&&h.forecast_enabled?await get(path+'/forecast',controller.signal).catch(()=>{
+      retryForecast=true;
+      return {status:'unavailable',score:null,reason:'Forecast refresh failed.'};
+     }):null;
+     const mismatch=prediction?.tick!=null&&prediction.tick!==(d?.latest?.tick??-1);
+     cached=d;
+     previousForecast=mismatch?{status:'updating',score:null}:prediction;
+     lastKey=mismatch||retryForecast?'':key;
+    }
+    if(!stopped){setHealth(h);setSessions(l.sessions);setData(cached);setForecast(previousForecast);setError('');setFresh(new Date());}
    }catch(e){if(!stopped){setError('Cannot refresh API: '+e.message);}}
    finally{clearTimeout(timeout);if(!stopped)timer=setTimeout(poll,900);}
   }
   poll();return()=>{stopped=true;clearTimeout(timer);controller?.abort();};
  },[selected]);
+ function chooseSession(id){
+  if(selected===id)return;
+  setSelected(id);setData(null);setForecast(null);setHistoryError('');
+ }
  async function deleteArchive(){
   if(!data?.archived||deleting||error)return;
   if(!window.confirm('Delete this archived session and its recorded telemetry permanently?'))return;
@@ -76,19 +96,23 @@ export default function Page(){
  const total=(entry?.services||[]).reduce((a,m)=>a+m.request_count,0),errors=(entry?.services||[]).reduce((a,m)=>a+m.error_count,0);
  const status=!entry?'Awaiting telemetry':entry.status==='calibrating'?'Calibrating':entry.streak>0?'Elevated score': 'Below alert threshold';
  return <main>
-  <header><div className="brand"><div className="mark">S</div><div><strong>SENTINEL<span> / 01</span></strong><small>INFRASTRUCTURE INTELLIGENCE</small></div></div><nav className="console-nav"><Link href="/" aria-current="page">Live console</Link><Link href="/research">Research</Link><div className={'connection '+(error?'bad':'')}>{error?'API unavailable':health?'API connected':'Connecting…'}</div></nav></header>
-  <section className="intro"><div><p className="eyebrow">OBSERVABILITY / INCIDENT LAB</p><h1>See the failure.<br/>Find the cause.</h1><p className="muted">Measured HTTP telemetry, dependency-aware ML and evidence-driven diagnosis.</p></div><label className="selectLabel">MONITORING SESSION<select value={selected} onChange={e=>{setSelected(e.target.value);setData(null);setForecast(null);}}><option value="auto">Follow newest session</option>{sessions.map(s=><option key={s.session_id} value={s.session_id}>{(s.archived?'Archived · ':'')+s.session_id.slice(0,8)+' · '+s.batches+' batches'+(s.root_candidate?' · '+title(s.root_candidate):'')}</option>)}</select><small>{fresh?'Last refresh '+fresh.toLocaleTimeString():'Waiting for API'}</small></label></section>
+  <ConsoleHeader current="console" connection={error?'API unavailable':health?'API connected':'Connecting…'}/>
+  <section className="intro"><div><h1>Service observatory</h1><p className="muted">Measured traffic and first-alert evidence across six local services.</p></div><label className="selectLabel">Monitoring session<select value={selected} onChange={e=>chooseSession(e.target.value)}><option value="auto">Follow newest session</option>{sessions.map(s=><option key={s.session_id} value={s.session_id}>{(s.archived?'Archived · ':'')+s.session_id.slice(0,8)+' · '+s.batches+' batches'+(s.root_candidate?' · '+title(s.root_candidate):'')}</option>)}</select><small>{fresh?'Last refresh '+fresh.toLocaleTimeString():'Waiting for API'}</small></label></section>
   {error&&<div className="notice" role="alert">{error}. Start the local FastAPI server. Existing values, if shown, are stale.</div>}
-  {!data&&!error&&<div className="notice">No session yet. Run <code>python -m sentinel.live_demo</code> or replay recorded telemetry from another terminal.</div>}
-  {data?.archived&&<div className="notice">Viewing a read-only historical session from {new Date(data.created_at).toLocaleString()}. Its original alert settings and recorded evidence are preserved; no new telemetry or forecast is accepted. <button className="lab-link" disabled={deleting||!!error} onClick={deleteArchive}>{deleting?'Deleting…':'Delete archived session'}</button></div>}
+  {health&&!sessions.length&&!error&&<div className="notice">No session yet. {health?.lab_enabled ? <a href="#experiment">Run a local experiment</a> : 'Replay a recorded capture to begin.'}</div>}
+  {data?.archived&&<div className="notice">Archived telemetry from {new Date(data.created_at).toLocaleString()}. The first-alert evidence is frozen. Analyst reviews remain editable. <button className="lab-link" disabled={deleting||!!error} onClick={deleteArchive}>{deleting?'Deleting…':'Delete archived session'}</button></div>}
   {historyError&&<p className="notice" role="alert">{historyError}</p>}
   {health?.history_persistent&&<p className="tiny muted">SQLite history enabled · {sessions.length}/32 stored sessions · {sessions.filter(s=>s.archived).length} restored archives</p>}
-  <ExperimentLab api={API} enabled={!!health?.lab_enabled&&!error} onSession={id=>{setSelected(id);setData(null);setForecast(null);}}/>
+
   <section className="stats">
    {[[ 'SERVICES OBSERVED',entry?entry.services.length:'—','fixed six-service topology'],['DETECTOR SCORE',pct(entry?.detector_score),status],['REQUESTS / BATCH',entry?total:'—',entry?errors+' errors (including dependency calls)':'waiting for sample'],['INCIDENT RECORD',incident?title(incident.root_candidate):'—',incident?'First alert at batch '+incident.first_alert_tick:'No recorded alert']].map(([label,value,note])=><article className="stat" key={label}><small>{label}</small><strong>{value}</strong><p>{note}</p></article>)}
   </section>
   <section className="two"><article className="panel"><div className="panelhead"><h2>Dependency topology</h2><span>CALLER → DEPENDENCY</span></div><Topology entry={entry} incident={incident}/><p className="legend"><span className="green">● Observed</span><span className="amber">● Elevated / no traffic</span><span className="red">● Recorded candidate while score elevated</span></p><p className="muted tiny">Colors describe current measured symptoms. Historical candidates remain in the incident record, not the live graph.</p></article>
   <article className="panel"><div className="panelhead"><h2>Detector timeline</h2><span>THRESHOLD {pct(data?.threshold??health?.threshold)}</span></div><ScoreChart timeline={timeline} threshold={data?.threshold??.9} alert={incident?.first_alert_tick}/><p className="muted tiny">Scores are uncalibrated. Alert policy requires {data?.persistence??health?.persistence??'—'} consecutive above-threshold batches. Batches are not seconds.</p></article></section>
+  <section id="experiment"><ExperimentLab api={API} enabled={!!health?.lab_enabled&&!error} onSession={chooseSession}/></section>
+  <IncidentIndex sessions={sessions} current={data?.session_id} select={chooseSession}/>
+  {data?.experiment&&<section className="panel research-panel"><div className="panelhead"><h2>Recorded experiment</h2><span>{data.experiment.status}</span></div><p>{({delay:'Latency injection',error:'HTTP error',none:'Healthy control'})[data.experiment.fault]}{data.experiment.selected_service?' · '+title(data.experiment.selected_service):''} {data.experiment.outcome&&' / '+data.experiment.outcome}</p></section>}
+  {data?.review&&<IncidentReview key={data.session_id} api={API} session={data} disabled={!!error}/>}
   <section className="two bottom"><article className="panel"><div className="panelhead"><h2>Root cause analysis</h2><span>{incident?'INCIDENT SNAPSHOT':'AWAITING ALERT'}</span></div>
    {incident?<><div className="root"><span>LEADING CANDIDATE</span><h3>{title(incident.root_candidate)}</h3><p>First alert · batch {incident.first_alert_tick}</p></div><div className="ranklist">{ranking.map((m,i)=><div className="rank" key={m.service}><span className="index">{String(i+1).padStart(2,'0')}</span><div><strong>{title(m.service)}</strong><small>{m.evidence.no_traffic?'No observed traffic':num(m.evidence.latency_ratio,2)+'× latency'} · error change {num(m.evidence.error_rate_delta*100,1)} pp</small><div className="track"><div style={{width:pct(m.score)}}/></div></div><strong>{pct(m.score)}</strong></div>)}</div><p className="recommend">{incident.recommendation}</p><p className="tiny muted">{incident.note}</p></>:<div className="empty">The trained detector will record an incident when its alert policy is satisfied.</div>}
   </article><article className="panel"><div className="panelhead"><h2>Service telemetry</h2><span>{entry?'BATCH '+entry.tick:'NO SAMPLE'}</span></div><div className="tablewrap"><table><thead><tr><th>Service</th><th>Requests</th><th>Errors</th><th>Mean ms</th><th>P95 ms</th></tr></thead><tbody>{(entry?.services||[]).map(m=><tr key={m.service}><td>{title(m.service)}</td><td>{m.request_count}</td><td>{m.error_count}</td><td>{num(m.latency_mean_ms)}</td><td>{num(m.latency_p95_ms)}</td></tr>)}</tbody></table></div>{!entry&&<div className="empty">No telemetry received.</div>}<p className="tiny muted">Null measurements display as —. Recorded alerts remain latched; a falling score does not prove recovery.</p></article></section>

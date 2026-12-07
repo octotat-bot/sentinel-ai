@@ -79,6 +79,16 @@ def serve(service, base_port):
     ports = {s: base_port+i for i, s in enumerate(SERVICES)}
 
     class Handler(BaseHTTPRequestHandler):
+        def parse_request(self):
+            if not super().parse_request():
+                return False
+            # These workers are only called by the Python collector and peers.
+            if (self.headers.get("Host") != f"127.0.0.1:{ports[service]}"
+                    or "Origin" in self.headers or "Sec-Fetch-Site" in self.headers):
+                self.respond(403, {"error": "local collector requests only"})
+                return False
+            return True
+
         def log_message(self, *args):
             pass
 
@@ -177,6 +187,7 @@ def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
     # Refuse to touch any server already running on these ports.
     for port in ports.values():
         with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1",port))
     procs = []
     rng = random.Random(seed)

@@ -18,10 +18,11 @@ class LabTests(unittest.TestCase):
             if not release.wait(5):
                 raise RuntimeError("test timed out")
             kwargs["on_batch"](0,0,metrics)
-        lab=Lab(lambda:{"session_id":"test"},
+        outcomes=[]
+        lab=Lab(lambda experiment:{"session_id":"test"},
                 lambda sid,batch:seen.append((sid,batch)),
                 lambda sid:{"incident":{"root_candidate":"cache","first_alert_tick":7}},
-                collector=fake_collect,delay=0)
+                lambda sid, result: outcomes.append(result),collector=fake_collect,delay=0)
         try:
             self.assertEqual(lab.start("cache","delay")["status"],"running")
             self.assertTrue(entered.wait(5))
@@ -31,6 +32,7 @@ class LabTests(unittest.TestCase):
             lab.pool.shutdown(wait=True)
             self.assertEqual(seen,[("test",{"tick":0,"services":metrics})])
             self.assertEqual(lab.status()["outcome"],"correct root")
+            self.assertEqual(outcomes[0]["outcome"],"correct root")
         finally:
             release.set()
             lab.close()
