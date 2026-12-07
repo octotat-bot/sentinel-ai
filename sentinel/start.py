@@ -41,6 +41,7 @@ def preflight(root=ROOT, env=None):
     for port in (8000,3000):
         try:
             with socket.socket() as sock:
+                sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
                 sock.bind(("127.0.0.1",port))
         except OSError:
             problems.append(f"Port {port} unavailable; stop the existing server yourself.")
