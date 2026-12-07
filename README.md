@@ -33,24 +33,27 @@ flowchart LR
  I -. research scores only .-> H
 ```
 
-The directed GNN and node-only MLP are research alternatives. The default graph-feature RF tied the GNN in the measured evaluations with a simpler runtime. The database and cache services are lightweight HTTP stand-ins, not actual database products. There is no deployed OpenTelemetry collector or production authentication. Session history is stored in local SQLite and restored read-only after restart.
+The directed GNN and node-only MLP are research alternatives. The default graph-feature RF tied the GNN in the measured evaluations with a simpler runtime. The database and cache services are lightweight HTTP stand-ins, not actual database products. There is no deployed OpenTelemetry collector or production authentication. SQLite retains the original telemetry, first-alert evidence, lab outcome and analyst review. After restart, analysts can update reviews while the measurements remain frozen.
 
 ## Quick start
 
-Python 3.10–3.12 recommended, Node.js 20.9+ (supported LTS recommended), npm. No paid API or GPU required.
+The verified environment uses CPython 3.13 and Node 22. The API and dashboard run on a single machine. On an existing checkout with a working environment and trained models, go straight to the launcher.
+
+For a fresh checkout, create the environment and install the locked runtime dependencies.
 
 ```bash
-git clone https://github.com/octotat-bot/sentinel-ai.git
-cd sentinel-ai
-python3 -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements-api.txt
-python -m unittest discover -s tests -v
-python -m sentinel.live collect --episodes 90 --out artifacts/live_full
-python -m sentinel.live_ml --data artifacts/live_full
+python -m pip install --require-hashes -r requirements-api.lock
+(cd frontend && npm ci)
 ```
 
-The last two commands generate fresh HTTP measurements, train the diagnosis models and save local artifacts. If the model already exists, skip retraining. Timing and scores can vary across captures. Do not load untrusted joblib files.
+The launcher expects a trusted local diagnosis bundle at `artifacts/live_ml/models.joblib`. For an empty checkout only, the following commands create the initial capture and bundle. Existing research workspaces should use their saved artifacts.
+
+```bash
+python -m sentinel.live collect --episodes 90 --out artifacts/live_full
+python -m sentinel.live_ml --data artifacts/live_full --out artifacts/live_ml
+```
 
 ### One-command local startup
 
@@ -72,7 +75,14 @@ python -m sentinel.verify
 
 The second command replays recorded telemetry using the existing trained model, verifies exact history restoration and read-only archives, and checks persistent deletion using a temporary SQLite database. It does not modify the main incident database or constitute a new benchmark. Requires the existing live_holdout capture; use `--data` to select another recorded capture.
 
-GitHub Actions runs the Python suite, a small measured HTTP capture, and the Next.js production build. Dependencies are version ranges until a lockfile is committed; see [engineering notes](docs/m09-engineering.md).
+For the full suite, including the neural comparison, use the platform research lock. The browser check exercises the production UI, real local services and a backend restart with disposable storage. CI uses a test double for model inference because trained bundles stay local. See the [engineering guide](docs/engineering.md) for installation and validation on both platforms.
+
+```bash
+(cd frontend && npm run build && npx playwright install chromium)
+python tests/browser_e2e.py
+```
+
+The [research and viva guide](docs/research-report.md) covers the protocol, denominators, limitations and interview questions. [PROGRESS.md](PROGRESS.md) records the verification results.
 
 ### Manual startup (alternative)
 
@@ -85,7 +95,7 @@ python -m uvicorn sentinel.api:app --host 127.0.0.1 --port 8000
 Terminal 2, repository root:
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -104,7 +114,7 @@ The demo creates separate healthy, delay and HTTP error sessions, streams unlabe
 | Experiment | Protocol |
 |---|---|
 | Synthetic baseline | [Research plan](docs/research-plan.md) and [reference metrics](docs/example-evaluation.json) |
-| RCAEval | [Benchmark results](docs/rcaeval-m02-results.json); install huggingface_hub and pyarrow, then run python -m sentinel.benchmark |
+| RCAEval | [Benchmark results](docs/rcaeval-m02-results.json); use the research lock and the recorded dataset revision in the [research guide](docs/research-report.md) |
 | Local telemetry | [Capture](docs/live-m03.md), [causal training](docs/live-m03b.md) |
 | Neural comparison | [GNN protocol](docs/m04-gnn.md), [exploratory results](docs/m04-exploratory-results.json), [independent holdout](docs/m04-holdout-results.json) |
 | Application | [API](docs/m05-api.md), [dashboard](docs/m05-dashboard.md), [interactive lab](docs/m07-lab.md), [persistent history](docs/m08-history.md) |
@@ -133,4 +143,4 @@ artifacts/              generated locally, excluded from Git
 
 ## Scope and future work
 
-This prototype records a single first-alert incident per session. Scores are not calibrated confidence; incident records are not proof of causal diagnosis or recovery. Forecast scores are disabled by default and never trigger operational alerts. Remaining work includes verifying the local restart integration, improving reproducibility, larger independent captures, unseen topologies and fault types, standard telemetry instrumentation, production hardening, and formal academic reporting. Preserve negative results and never optimize against the already observed test sets.
+This prototype records a single first-alert incident per session. Scores are not calibrated confidence; incident records are not proof of causal diagnosis or recovery. Forecast scores are disabled by default and never trigger operational alerts. Future research requires fresh independent captures, unseen topologies and additional fault families. The current operating scope is a trusted local machine. Preserve negative results and keep observed test sets out of tuning.
