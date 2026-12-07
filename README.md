@@ -144,3 +144,7 @@ artifacts/              generated locally, excluded from Git
 ## Scope and future work
 
 This prototype records a single first-alert incident per session. Scores are not calibrated confidence; incident records are not proof of causal diagnosis or recovery. Forecast scores are disabled by default and never trigger operational alerts. Future research requires fresh independent captures, unseen topologies and additional fault families. The current operating scope is a trusted local machine. Preserve negative results and keep observed test sets out of tuning.
+
+## Public portfolio
+
+The portfolio build offers four recorded HTTP scenarios with trained-model diagnosis, animated replay and experimental forecasts. Render runs the read-only inference service, and Vercel serves the static console and research dashboard. The local launcher retains the live lab and persistent incident management. See the [manual deployment settings and verification guide](docs/portfolio.md).

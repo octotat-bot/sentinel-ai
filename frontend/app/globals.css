@@ -124,3 +124,8 @@ footer { display: flex; gap: 12px; justify-content: space-between; border-top: 1
   .panelhead span { text-align: left; }
   footer { flex-direction: column; }
 }
+.replay-player { margin-bottom: 16px; }
+.replay-controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; }
+.replay-controls label { display: grid; gap: 6px; color: var(--muted); font-size: .84rem; }
+.replay-controls label:has(input) { flex: 1 1 200px; }
+.replay-controls input { width: 100%; accent-color: var(--blue); }

@@ -9,3 +9,5 @@ Start with README.md and PROGRESS.md. The project runs locally on macOS or Linux
 - Run the complete unittest suite with PyTorch installed, python -m sentinel.verify, the frontend production build and python tests/browser_e2e.py when verifying a release with local artifacts. CI uses the explicit browser fixture.
 - Treat docs/*results.json as historical research records. Changing engineering code or passing a replay does not establish new performance. Forecasting is experimental and must never trigger operational alerts.
 - Update PROGRESS.md with the checks actually executed, their scope and outstanding work. Commit only reviewed changes.
+
+The portfolio target is an explicit exception for the curated release inputs under `portfolio/inputs/`. Regenerate them only from trusted local bundles and the selected label-free captures with `python -m portfolio.package`. The public service is `sentinel.public:app_factory`, with read-only replay routes. Keep `sentinel.api:app`, SQLite history, and actual lab controls local. See [the manual hosting guide](docs/portfolio.md).

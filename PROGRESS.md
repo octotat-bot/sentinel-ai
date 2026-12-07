@@ -33,3 +33,7 @@ During browser testing, one live cache-error run completed without a latched inc
 GitHub Actions passed both Ubuntu jobs for `1d16d5b`. The Python job installed the Linux CPU research lock, ran the unit suite and verified a measured HTTP capture. The frontend job built the production console and passed the Chromium workflow with fixture inference. [Workflow run](https://github.com/octotat-bot/sentinel-ai/actions/runs/47878136576)
 
 Future claims about unseen topologies or fault families require a new, independently collected evaluation. Forecasting remains experimental and cannot trigger an operational alert.
+
+### Public portfolio preparation
+
+Added a standalone read-only replay service and a static portfolio build. Four curated recordings use the shipped, version-checked diagnosis and forecast bundles. Browser tests cover cold-start recovery, independent visitor state, evidence, keyboard controls and research navigation. CI exercises the Linux runtime under Render Free memory and CPU limits. The hosting configuration disables automatic Git deployments. See [manual hosting settings](docs/portfolio.md).

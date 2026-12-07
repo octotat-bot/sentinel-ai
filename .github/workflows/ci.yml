@@ -45,3 +45,17 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Browser workflow with CI fixture
         run: python ../tests/browser_e2e.py --fixture
+      - name: Build static portfolio
+        env:
+          NEXT_PUBLIC_SENTINEL_API: http://127.0.0.1:8100
+        run: npm run build:portfolio
+      - name: Public replay browser verification
+        run: python ../tests/portfolio_browser.py
+  replay-capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f portfolio/Capacity.Dockerfile -t sentinel-capacity .
+      - name: Check cold start and concurrent replays with Render Free limits
+        run: docker run --rm --network none --memory 512000000 --memory-swap 512000000 --cpus 0.1 sentinel-capacity
