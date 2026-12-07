@@ -52,6 +52,30 @@ python -m sentinel.live_ml --data artifacts/live_full
 
 The last two commands generate fresh HTTP measurements, train the diagnosis models and save local artifacts. If the model already exists, skip retraining. Timing and scores can vary across captures. Do not load untrusted joblib files.
 
+### One-command local startup
+
+After the dependencies and model artifact exist, run this from the repository root:
+
+```bash
+source .venv/bin/activate
+python -m sentinel.start
+```
+
+Open http://127.0.0.1:3000. The launcher enables the local experiment lab, loads the optional forecast artifact if present, starts both servers on loopback and stops its own processes on Ctrl+C. It never retrains models, installs packages, or kills an existing server. Use `python -m sentinel.start --check` for prerequisite checks, or `--no-forecast` to disable forecasting. macOS/Linux supported.
+
+### Verification
+
+```bash
+python -m unittest discover -s tests -v
+python -m sentinel.verify
+```
+
+The second command replays recorded telemetry using the existing trained model, verifies exact history restoration and read-only archives, and checks persistent deletion using a temporary SQLite database. It does not modify the main incident database or constitute a new benchmark. Requires the existing live_holdout capture; use `--data` to select another recorded capture.
+
+GitHub Actions runs the Python suite, a small measured HTTP capture, and the Next.js production build. Dependencies are version ranges until a lockfile is committed; see [engineering notes](docs/m09-engineering.md).
+
+### Manual startup (alternative)
+
 Terminal 1, repository root:
 ```bash
 source .venv/bin/activate
@@ -109,4 +133,4 @@ artifacts/              generated locally, excluded from Git
 
 ## Scope and future work
 
-This prototype records a single first-alert incident per session. Scores are not calibrated confidence; incident records are not proof of causal diagnosis or recovery. Forecast scores are disabled by default and never trigger operational alerts. Remaining work includes validating the optional forecast integration, larger independent captures, unseen topologies and fault types, standard telemetry instrumentation, production hardening, and formal academic reporting. Preserve negative results and never optimize against the already observed test sets.
+This prototype records a single first-alert incident per session. Scores are not calibrated confidence; incident records are not proof of causal diagnosis or recovery. Forecast scores are disabled by default and never trigger operational alerts. Remaining work includes verifying the local restart integration, improving reproducibility, larger independent captures, unseen topologies and fault types, standard telemetry instrumentation, production hardening, and formal academic reporting. Preserve negative results and never optimize against the already observed test sets.
