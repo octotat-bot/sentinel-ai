@@ -19,14 +19,12 @@ def request(base,path,body=None):
         raise RuntimeError(f"API {e.code}: {e.read().decode()}") from e
 
 
-def replay(data,episode,delay,base):
+def batches(data,episode):
+    """Yield complete measured batches, never fault labels."""
     raw=pd.read_csv(Path(data)/"telemetry.csv")
     ep=raw[raw.episode==episode]
     if ep.empty:
         raise ValueError("episode not found")
-    session=request(base,"/sessions",{})
-    sid=session["session_id"]
-    print(f"session={sid}",flush=True)
     for tick,rows in ep.groupby("tick",sort=True):
         metrics=[]
         for row in rows.itertuples():
@@ -35,7 +33,19 @@ def replay(data,episode,delay,base):
                 val=getattr(row,name)
                 m[name]=None if pd.isna(val) else int(val) if name.endswith("_count") else float(val)
             metrics.append(m)
-        result=request(base,f"/sessions/{sid}/telemetry",{"tick":int(tick),"services":metrics})
+        yield {"tick":int(tick),"services":metrics}
+
+
+def replay(data,episode,delay,base):
+    source=iter(batches(data,episode))
+    first=next(source)
+    from itertools import chain
+    session=request(base,"/sessions",{})
+    sid=session["session_id"]
+    print(f"session={sid}",flush=True)
+    for payload in chain([first],source):
+        tick=payload["tick"]
+        result=request(base,f"/sessions/{sid}/telemetry",payload)
         print(json.dumps({"tick":int(tick),"status":result["latest"]["status"],
                           "detector_score":result["latest"]["detector_score"],
                           "root_candidate":result["incident"]["root_candidate"] if result["incident"] else None}),flush=True)
