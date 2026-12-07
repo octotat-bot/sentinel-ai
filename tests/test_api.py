@@ -97,3 +97,11 @@ class APITests(unittest.TestCase):
                 self.assertEqual(c.delete(f"/sessions/{sid}").status_code,200)
             with TestClient(create_app(bundle(),lab_enabled=False,storage_path=path)) as c:
                 self.assertEqual(c.get(f"/sessions/{sid}").status_code,404)
+
+    def test_local_host_and_origin_guards(self):
+        with TestClient(create_app(bundle(),lab_enabled=False)) as c:
+            self.assertEqual(c.get("/health",headers={"Host":"untrusted.example"}).status_code,400)
+            self.assertEqual(c.post("/sessions",headers={"Origin":"https://untrusted.example"}).status_code,403)
+            self.assertEqual(c.get("/sessions").json()["sessions"],[])
+            self.assertEqual(c.post("/sessions",headers={"Origin":"http://localhost:3000"}).status_code,201)
+            self.assertEqual(c.post("/sessions",headers={"Origin":"http://127.0.0.1:8000"}).status_code,201)
