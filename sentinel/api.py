@@ -18,6 +18,8 @@ import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .live import SERVICES, DEPENDENCIES
@@ -31,6 +33,7 @@ logger = logging.getLogger(__name__)
 Service = Literal["gateway","orders","auth","payments","database","cache"]
 MAX_SESSIONS = 32
 MAX_TICKS = 300
+LOCAL_ORIGINS = {"http://localhost:3000","http://127.0.0.1:3000","http://localhost:8000","http://127.0.0.1:8000"}
 
 
 class ServiceMetric(BaseModel):
@@ -243,6 +246,18 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None, storage_path
                        allow_origins=["http://localhost:3000","http://127.0.0.1:3000"],
                        allow_methods=["GET","POST","DELETE"],allow_headers=["Content-Type"])
 
+    @app.middleware("http")
+    async def guard_browser_writes(request:Request,call_next):
+        origin=request.headers.get("origin")
+        if request.method not in ("GET","HEAD","OPTIONS") and origin is not None and origin not in LOCAL_ORIGINS:
+            return JSONResponse({"detail":"untrusted browser origin"},status_code=403)
+        return await call_next(request)
+
+    # Protect local browser clients from hostile Host headers (DNS rebinding).
+    # TestClient uses testserver; only injected test bundles may use that host.
+    app.add_middleware(TrustedHostMiddleware,
+                       allowed_hosts=["127.0.0.1","localhost"]+(["testserver"] if bundle is not None else []))
+
     def engine(request):
         return request.app.state.engine
 
@@ -265,7 +280,7 @@ def create_app(bundle=None, forecast_bundle=None, lab_enabled=None, storage_path
     @app.post("/lab",status_code=202)
     def lab_start(scenario:LabScenario,request:Request):
         # This opt-in endpoint controls only the fixed loopback service lab.
-        if request.headers.get("origin") not in (None,"http://127.0.0.1:3000","http://localhost:3000"):
+        if request.headers.get("origin") is not None and request.headers.get("origin") not in LOCAL_ORIGINS:
             raise HTTPException(403,"untrusted browser origin")
         lab=request.app.state.lab
         if lab is None:
