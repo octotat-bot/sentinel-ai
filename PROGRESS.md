@@ -28,6 +28,8 @@ Local main fast-forwarded from `76c4e31` to GitHub main `9aadd56` before develop
 
 During browser testing, one live cache-error run completed without a latched incident. The lab reported the missed incident. The software checks require an honest verdict and use a separate recorded incident to exercise review persistence. These checks do not revise the research metrics.
 
-### Remaining validation and research
+## 8 December 2026
 
-The new GitHub Actions workflow awaits a remote run. The Linux CPU environment has been resolved but was not executed on this Mac. Any future claim about unseen topologies or fault families requires a new, independently collected evaluation. Forecasting remains experimental and cannot trigger an operational alert.
+GitHub Actions passed both Ubuntu jobs for `1d16d5b`. The Python job installed the Linux CPU research lock, ran the unit suite and verified a measured HTTP capture. The frontend job built the production console and passed the Chromium workflow with fixture inference. [Workflow run](https://github.com/octotat-bot/sentinel-ai/actions/runs/47878136576)
+
+Future claims about unseen topologies or fault families require a new, independently collected evaluation. Forecasting remains experimental and cannot trigger an operational alert.
