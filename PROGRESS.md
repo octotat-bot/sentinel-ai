@@ -37,3 +37,5 @@ Future claims about unseen topologies or fault families require a new, independe
 ### Public portfolio preparation
 
 Added a standalone read-only replay service and a static portfolio build. Four curated recordings use the shipped, version-checked diagnosis and forecast bundles. Browser tests cover cold-start recovery, independent visitor state, evidence, keyboard controls and research navigation. CI exercises the Linux runtime under Render Free memory and CPU limits. The hosting configuration disables automatic Git deployments. See [manual hosting settings](docs/portfolio.md).
+
+The Linux capacity job served 96 requests from eight concurrent clients under the 512 MB / 0.1 CPU cap. Peak worker RSS was 195 MB and readiness took 134 seconds. The portfolio retries a sleeping backend for up to five minutes.

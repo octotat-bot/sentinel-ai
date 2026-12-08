@@ -44,7 +44,7 @@ The build command selects replay mode and exports both the replay console and th
 
 ## 3. Check the hosted result
 
-Open the Vercel production domain in a fresh private browser window. Select **Cache latency**, start playback and inspect batch 7. The first alert should identify Cache. In a second tab, choose **Healthy control** and confirm each tab keeps its own selection and position. Open **Research** directly at `/research/`. The page is static and remains available while Render wakes up. Render documents an idle spin-down after 15 minutes and a typical wake time of about one minute. The player retries a cold connection for up to roughly 2½ minutes and then offers a manual retry. [Render Free web services](https://render.com/docs/free)
+Open the Vercel production domain in a fresh private browser window. Select **Cache latency**, start playback and inspect batch 7. The first alert should identify Cache. In a second tab, choose **Healthy control** and confirm each tab keeps its own selection and position. Open **Research** directly at `/research/`. The page is static and remains available while Render wakes up. Render documents an idle spin-down after 15 minutes and a typical wake time of about one minute. The player retries a cold connection for up to roughly five minutes and then offers a manual retry. [Render Free web services](https://render.com/docs/free)
 
 ## Model provenance and data flow
 
@@ -65,7 +65,7 @@ An error occurred during baseline calibration in holdout episode 2. The gateway-
 
 Render lists 0.1 CPU and 512 MB for the free web service. One worker builds four immutable responses (14, 14, 14 and 20 batches). There is no per-visitor server history. The start command limits concurrent connections/tasks, the listen backlog and keep-alive duration. Model execution happens once per process startup. A cold-start memory measurement includes imports, model loading, causal feature construction and inference. [Render compute sizes](https://render.com/docs/blueprint-spec)
 
-The CI job `replay-capacity` starts the locked runtime on Linux in a container capped at **512,000,000 bytes**, with swap disabled and a 0.1 CPU quota. It verifies the enforced cgroup settings, waits for readiness, fetches all four recordings repeatedly with eight concurrent readers, and checks the cgroup peak after 96 responses. Its log reports both the worker RSS and the whole-container peak. This is a reproducible capacity check. Actual hosted cold-start time also includes platform wake-up and routing.
+The CI job `replay-capacity` starts the locked runtime on Linux in a container capped at **512,000,000 bytes**, with swap disabled and a 0.1 CPU quota. It verifies the enforced cgroup settings, waits for readiness, fetches all four recordings repeatedly with eight concurrent readers, and checks the cgroup peak after 96 responses. Its log reports both the worker RSS and the whole-container peak. This is a reproducible capacity check. In the [first capped Linux run](https://github.com/octotat-bot/sentinel-ai/actions/runs/47932569865/job/147024592334), the API was ready after 133.8 seconds. The worker peaked at 194,854,912 bytes RSS and the container reported a 157,417,472-byte memory peak. These metrics use different accounting. Actual hosted cold-start time also includes platform wake-up and routing.
 
 ```bash
 docker build -f portfolio/Capacity.Dockerfile -t sentinel-capacity .

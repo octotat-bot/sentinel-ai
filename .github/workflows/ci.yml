@@ -24,8 +24,8 @@ jobs:
       - name: Verify capture contract
         run: python -c 'import json; x=json.load(open("artifacts/ci_smoke/capture.json")); assert x["telemetry_rows"]==144 and x["http_requests_observed"]>0 and x["http_errors_observed"]>0'
   frontend:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     defaults:
@@ -42,7 +42,8 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install --require-hashes -r ../requirements-api.lock
-      - run: npx playwright install --with-deps chromium
+      # The hosted runner includes Chromium system libraries. Fetch only the pinned headless browser.
+      - run: npx playwright install --only-shell chromium
       - name: Browser workflow with CI fixture
         run: python ../tests/browser_e2e.py --fixture
       - name: Build static portfolio

@@ -9,7 +9,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/scenarios', route => route.fulfill({status:503}), {times:1});
   await page.goto('http://127.0.0.1:3100');
-  await page.getByText(/free instance can take a minute/).waitFor();
+  await page.getByText(/free instance can take a few minutes/).waitFor();
   await page.getByRole('heading', {name:'Cache latency', exact:true}).waitFor();
   const slider = page.getByRole('slider', {name:'Replay batch'});
   const evidence = page.getByRole('heading', {name:'Incident evidence'});

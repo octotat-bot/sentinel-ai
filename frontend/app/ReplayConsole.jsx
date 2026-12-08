@@ -12,7 +12,7 @@ function useRecording(path) {
   useEffect(() => {
     let timer, stopped = false;
     const controller = new AbortController();
-    const deadline = Date.now() + 150000;
+    const deadline = Date.now() + 300000;
     async function read() {
       try {
         const response = await fetch(API + path, {
@@ -27,7 +27,7 @@ function useRecording(path) {
         if (Date.now() >= deadline) {
           setResult({error: true, message: 'The replay service could not be reached. The research dashboard is available.'});
         } else {
-          setResult({message: 'Waiting for the replay service. A free instance can take a minute to wake up.'});
+          setResult({message: 'Waiting for the replay service. A free instance can take a few minutes to wake up and run inference.'});
           timer = setTimeout(read, 4000);
         }
       }
