@@ -25,7 +25,7 @@ jobs:
         run: python -c 'import json; x=json.load(open("artifacts/ci_smoke/capture.json")); assert x["telemetry_rows"]==144 and x["http_requests_observed"]>0 and x["http_errors_observed"]>0'
   frontend:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     defaults:
@@ -46,17 +46,13 @@ jobs:
       - run: npx playwright install --only-shell chromium
       - name: Browser workflow with CI fixture
         run: python ../tests/browser_e2e.py --fixture
-      - name: Build static portfolio
+      - name: Build authenticated live console
         env:
           NEXT_PUBLIC_SENTINEL_API: http://127.0.0.1:8100
-        run: npm run build:portfolio
-      - name: Public replay browser verification
-        run: python ../tests/portfolio_browser.py
-  replay-capacity:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker build -f portfolio/Capacity.Dockerfile -t sentinel-capacity .
-      - name: Check cold start and concurrent replays with Render Free limits
-        run: docker run --rm --network none --memory 512000000 --memory-swap 512000000 --cpus 0.1 sentinel-capacity
+        run: npm run build:hosted
+      - name: Build production Docker image
+        working-directory: .
+        run: docker build -t sentinel-live-check:local .
+      - name: Live PostgreSQL, browser and capacity checks
+        working-directory: .
+        run: python tests/hosted_check.py

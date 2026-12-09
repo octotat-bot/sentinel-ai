@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3000",
     "build": "next build",
-    "build:portfolio": "NEXT_PUBLIC_SENTINEL_MODE=replay next build",
+    "build:hosted": "NEXT_PUBLIC_SENTINEL_MODE=live next build",
     "start": "next start --hostname 127.0.0.1 --port 3000"
   },
   "dependencies": {

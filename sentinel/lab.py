@@ -31,7 +31,7 @@ class Lab:
         with self.lock:
             return dict(self.current) if self.current else {"status":"idle"}
 
-    def start(self,service,fault):
+    def start(self,service,fault, *, create_session=None):
         if fault not in ("none","delay","error") or service not in SERVICES:
             raise ValueError("unsupported scenario")
         with self.lock:
@@ -39,7 +39,8 @@ class Lab:
                 raise LabBusy("An experiment is already running or the lab is closing.")
             root=None if fault=="none" else service
             run_id=uuid4().hex
-            sid=self.create_session({"run_id":run_id,"status":"running",
+            allocate = create_session or self.create_session
+            sid=allocate({"run_id":run_id,"status":"running",
                                      "fault":fault,"selected_service":root})["session_id"]
             self.current={"status":"running","run_id":run_id,"session_id":sid,
                           "phase":"starting","batches":0,"total_batches":14,

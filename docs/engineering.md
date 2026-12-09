@@ -7,6 +7,7 @@ The verified workstation uses CPython 3.13.6 on Apple Silicon and Node 22.23.2. 
 | Target | Installation |
 |---|---|
 | API and UI | `python -m pip install --require-hashes -r requirements-api.lock` |
+| Docker hosted runtime with PostgreSQL | `python -m pip install --require-hashes -r requirements-hosted.lock` |
 | Full research environment, macOS 14+ arm64 | `python -m pip install --require-hashes -r requirements-research-macos.lock` |
 | Full research environment, Linux x86-64 CPU | `python -m pip install --require-hashes --extra-index-url https://download.pytorch.org/whl/cpu -r requirements-research-linux.lock` |
 | Dashboard and browser driver | `cd frontend && npm ci` |
@@ -45,7 +46,7 @@ The default SQLite file is `artifacts/sentinel.sqlite3`. Set `SENTINEL_DB_PATH` 
 | Backend restarts | Restore telemetry as an archive. Retain review edits and terminal lab outcomes. Older snapshots with a first alert start with an open review and no recorded verdict. |
 | Operator deletes an archive | The confirmed action removes the SQLite session and its review. Independently saved capture files remain on disk. |
 
-Resolution is an analyst decision. A falling detector score or experimental forecast cannot resolve an incident. The latest saved note replaces the previous note. This version has no multi-user identity or revision-history journal.
+Resolution is an analyst decision. A falling detector score or experimental forecast cannot resolve an incident. The latest saved note replaces the previous note. The local SQLite console uses a single analyst workspace. The hosted PostgreSQL console scopes sessions and revisions to the authenticated operator. Both store the latest review.
 
 ## Verification
 

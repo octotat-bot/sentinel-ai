@@ -13,7 +13,6 @@
   },
   "sha256": {
     "diagnosis.joblib.gz": "f47a63c6e05ec7bd0eca64e3a4219cc72520ec6fc5993eebfef4bec3af846f6e",
-    "forecast.joblib.gz": "a317f1cd2384c47ce5c80651018b015f77b619aa3629cfaa3797f3caeb1bd491",
-    "recordings.json": "6eb6ca01d994de6078b2431335753ef01bade45fc04a310bef7f5c511024784c"
+    "forecast.joblib.gz": "a317f1cd2384c47ce5c80651018b015f77b619aa3629cfaa3797f3caeb1bd491"
   }
 }

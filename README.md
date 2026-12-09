@@ -2,7 +2,7 @@
 
 **Dependency-aware incident detection and root-cause intelligence.**
 
-A reproducible, local AI/ML research prototype that measures HTTP service telemetry, detects incidents from causal features, ranks root-cause candidates using a service dependency graph, and presents evidence in an interactive dashboard.
+An AI/ML engineering project that measures HTTP service telemetry, detects incidents from causal features, ranks root-cause candidates using a service dependency graph, and presents evidence in an interactive dashboard.
 
 ## Results
 
@@ -145,6 +145,6 @@ artifacts/              generated locally, excluded from Git
 
 This prototype records a single first-alert incident per session. Scores are not calibrated confidence; incident records are not proof of causal diagnosis or recovery. Forecast scores are disabled by default and never trigger operational alerts. Future research requires fresh independent captures, unseen topologies and additional fault families. The current operating scope is a trusted local machine. Preserve negative results and keep observed test sets out of tuning.
 
-## Public portfolio
+## Hosted live lab
 
-The portfolio build offers four recorded HTTP scenarios with trained-model diagnosis, animated replay and experimental forecasts. Render runs the read-only inference service, and Vercel serves the static console and research dashboard. The local launcher retains the live lab and persistent incident management. See the [manual deployment settings and verification guide](docs/portfolio.md).
+The Vercel console starts fresh experiments on six private HTTP services in one Render Docker instance. Each operator has a private PostgreSQL incident history on Neon. The original trained models score each new batch. Visitors can explore the full research dashboard without an operator key. The local launcher runs the same experiment and inference engine with SQLite. [Manual deployment and resource verification](docs/portfolio.md)

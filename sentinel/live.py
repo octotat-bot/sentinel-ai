@@ -8,6 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 import csv
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
+import signal
 from pathlib import Path
 import random
 import socket
@@ -17,7 +19,7 @@ import sys
 import threading
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request, ProxyHandler, build_opener
 
 SERVICES = ("gateway", "orders", "auth", "payments", "database", "cache")
 DEPENDENCIES = {
@@ -28,12 +30,16 @@ DEPENDENCIES = {
 METRIC_FIELDS = ("request_count", "error_count", "error_rate", "latency_mean_ms", "latency_p95_ms")
 
 
+# Internal HTTP must always go directly to loopback, including on hosts with a proxy configured.
+LOCAL_HTTP = build_opener(ProxyHandler({}))
+
+
 def call(port, path="/work", body=None, timeout=4):
     payload = None if body is None else json.dumps(body).encode()
     req = Request(f"http://127.0.0.1:{port}{path}", data=payload,
                   headers={"Content-Type": "application/json"})
     try:
-        with urlopen(req, timeout=timeout) as res:
+        with LOCAL_HTTP.open(req, timeout=timeout) as res:
             return res.status, json.loads(res.read())
     except HTTPError as exc:
         return exc.code, json.loads(exc.read())
@@ -170,7 +176,7 @@ def forecast_schedule(kind, rng, warmup, fault_ticks, recovery):
 
 def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
             requests=4, warmup=5, fault_ticks=6, recovery=3, on_batch=None,
-            forecast_profiles=False, scenario=None):
+            forecast_profiles=False, scenario=None, deadline=None, start_worker_group=None, startup_timeout=15):
     if scenario is not None:
         root,kind=scenario
         if episodes!=1 or forecast_profiles or kind not in ("none","delay","error") or (kind=="none" and root is not None) or (kind!="none" and root not in SERVICES):
@@ -193,18 +199,25 @@ def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
     rng = random.Random(seed)
     telemetry, manifest = [], []
     try:
-        for s in SERVICES:
-            procs.append(subprocess.Popen([sys.executable, "-m", "sentinel.live",
-                                          "serve", "--service", s, "--base-port", str(base_port)]))
-        deadline = time.monotonic()+15
-        while True:
+        if start_worker_group is not None:
+            procs.append(start_worker_group(base_port))
+        else:
+            for s in SERVICES:
+                procs.append(subprocess.Popen([sys.executable, "-m", "sentinel.live", "serve",
+                                              "--service", s, "--base-port", str(base_port)]))
+        ready_by = time.monotonic() + startup_timeout
+        pending = set(SERVICES)
+        while pending:
             if any(p.poll() is not None for p in procs):
                 raise RuntimeError("a service exited during startup")
-            if all(call(ports[s],"/health",timeout=.3)==(200,{"service":s}) for s in SERVICES):
-                break
-            if time.monotonic() > deadline:
-                raise RuntimeError("services failed readiness checks")
-            time.sleep(.1)
+            for service in tuple(pending):
+                remaining = ready_by - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError("readiness timed out: " + ", ".join(sorted(pending)))
+                if call(ports[service], "/health", timeout=min(1.5, remaining)) == (200, {"service": service}):
+                    pending.remove(service)
+            if pending:
+                time.sleep(.25)
 
         def control(service, fault, delay_ms=120.):
             status, _ = call(ports[service],"/fault",{"fault":fault,"delay_ms":delay_ms})
@@ -235,6 +248,8 @@ def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
                     control(service,"none")
                     snapshot(service)
                 for tick in range(warmup+fault_ticks+recovery):
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise TimeoutError("experiment time limit reached")
                     if root and forecast_profiles:
                         value=schedule[tick]
                         control(root,"delay" if value>0 else "none",value)
@@ -265,7 +280,10 @@ def collect(out="artifacts/live", episodes=12, seed=42, base_port=18700,
             try:
                 p.wait(timeout=5)
             except subprocess.TimeoutExpired:
-                p.kill()
+                if start_worker_group is None:
+                    p.kill()
+                else:
+                    os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
 
     # Labels live in a separate file and must not be used as inference features.

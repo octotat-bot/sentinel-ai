@@ -19,6 +19,19 @@ MAX_SESSIONS = 32
 MAX_TICKS = 300
 
 
+class LabScenario(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    service: Service
+    fault: Literal["none","delay","error"]
+
+
+class ReviewUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=0, strict=True)
+    status: Literal["open", "investigating", "resolved"]
+    note: str = Field(max_length=2000)
+
+
 class ServiceMetric(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     service: Service

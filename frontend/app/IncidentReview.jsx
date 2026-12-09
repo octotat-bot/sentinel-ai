@@ -22,7 +22,7 @@ export function IncidentIndex({sessions, current, select}) {
   </section>;
 }
 
-export function IncidentReview({api, session, disabled}) {
+export function IncidentReview({api, session, disabled, request}) {
   const [draft, setDraft] = useState(null);
   const [saved, setSaved] = useState(null);
   const [pending, setPending] = useState(false);
@@ -40,7 +40,7 @@ export function IncidentReview({api, session, disabled}) {
     setPending(true);
     try {
       const {status, note, revision} = draft;
-      const response = await fetch(api + '/sessions/' + session.session_id + '/review', {
+      const response = await request(api + '/sessions/' + session.session_id + '/review', {
         method: 'PUT', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({status, note, revision}), signal: AbortSignal.timeout(5000)
       });

@@ -1,9 +1,7 @@
 **
-!requirements-api.lock
+!requirements-hosted.lock
 !sentinel/
 !sentinel/*.py
 !portfolio/
 !portfolio/inputs/
 !portfolio/inputs/*
-!tests/
-!tests/portfolio_capacity.py

@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm ci",
-  "buildCommand": "npm run build:portfolio",
+  "buildCommand": "npm run build:hosted",
   "outputDirectory": "out",
   "trailingSlash": true,
   "git": {"deploymentEnabled": false}

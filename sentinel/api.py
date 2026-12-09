@@ -7,17 +7,15 @@ from contextlib import asynccontextmanager
 import logging
 import os
 from pathlib import Path
-from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import JSONResponse
 
 # Preserve the original local API module's inference imports for existing callers.
 from .engine import (Engine, MAX_SESSIONS, MAX_TICKS, Service, ServiceMetric,
-                     Session, TelemetryBatch, initial_review, load_bundle, validate_bundle)
+                     LabScenario, ReviewUpdate, Session, TelemetryBatch, initial_review, load_bundle, validate_bundle)
 from .live import SERVICES, DEPENDENCIES
 from .forecast_inference import load_forecast, validate_forecast, predict_forecast
 from .lab import Lab, LabBusy
@@ -26,19 +24,6 @@ from .storage import SessionStore
 logger = logging.getLogger(__name__)
 
 LOCAL_ORIGINS = {"http://localhost:3000","http://127.0.0.1:3000","http://localhost:8000","http://127.0.0.1:8000"}
-
-
-class LabScenario(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    service: Service
-    fault: Literal["none","delay","error"]
-
-
-class ReviewUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    revision: int = Field(ge=0, strict=True)
-    status: Literal["open", "investigating", "resolved"]
-    note: str = Field(max_length=2000)
 
 
 def create_app(bundle=None, forecast_bundle=None, lab_enabled=None, storage_path=None):

@@ -1,4 +1,20 @@
 # SENTINEL progress
+## 9 December 2026 · Authenticated live hosting
+
+The Docker service now runs the original six loopback HTTP services, collects new measurements for every experiment and performs inference with the two trusted trained bundles. The Vercel console accepts individual operator keys and serves the research dashboard publicly. Neon-compatible PostgreSQL persists per-operator timelines, frozen evidence, forecasts, reviews and verdicts. The local launcher still uses SQLite. The earlier read-only replay deployment described below is historical.
+
+| Release check | Observed result |
+|---|---|
+| Python and local storage | 41 tests passed with PyTorch installed. The 14-batch saved-model verifier restored the SQLite archive exactly, rejected ingestion into the archive and confirmed durable deletion. |
+| Frontend | Clean lockfile install, local production build, authenticated static export and Chromium workflow with the saved local model passed. |
+| Model and research preservation | Both release bundles decompress to the exact original trained bytes. The historical result JSON and research dashboard snapshot have no changes. |
+| Hosted release image | 0.1 CPU, 512 MB, swap disabled. Ready after 44.6 s. Peak 221,847,552 bytes across all three live experiments, including the browser after restart. The cache-error run detected at batch 9 and ranked database first. The healthy control false-alerted at batch 12. The latency run ranked the injected cache correctly. |
+| PostgreSQL and access | Authenticated Chromium, exact restoration after backend restart, cross-owner denial, single-run admission race, expired lease, frozen incident, optimistic review conflicts, durable quotas, deletion and origin/host restrictions passed against disposable PostgreSQL 17. |
+| Configuration | Render and Vercel configuration validated against their published schemas. Dependency consistency passed. |
+
+The first constrained run measured 392 requests each for the cache-error and healthy-control scenarios, counting dependency traffic. The fault run observed 72 HTTP errors, the control observed zero, and peak container memory was 291,971,072 bytes. A repeat exposed a six-service readiness timeout. The Linux lab now starts its six workers from one clean interpreter. The collector remembers individual ready services, gives cold workers a bounded startup budget and sends internal HTTP directly to loopback. Every experiment still requires fresh healthy calibration.
+
+Manual provisioning of the three providers, distribution of operator keys and the first hosted smoke test remain with the project owner. [Deployment settings and reproduction steps](docs/portfolio.md)
 
 ## 7 December 2026
 

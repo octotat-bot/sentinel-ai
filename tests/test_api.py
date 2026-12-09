@@ -1,3 +1,4 @@
+from contextlib import closing
 import unittest
 from unittest.mock import patch
 import json
@@ -121,7 +122,7 @@ class APITests(unittest.TestCase):
                     c.post(session + "/telemetry", json=batch(tick, tick >= 3)).raise_for_status()
                 evidence = c.get(session).json()["incident"]
             # Reproduce the original on-disk snapshot format.
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 payload = json.loads(db.execute("SELECT payload FROM sessions").fetchone()[0])
                 del payload["review"], payload["experiment"]
                 db.execute("UPDATE sessions SET payload=?", (json.dumps(payload),))
